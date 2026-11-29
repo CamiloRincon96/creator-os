@@ -43,8 +43,36 @@ def level_phrases(x, sr, phrases, t0=lambda f: f["voice_start"], t1=lambda f: f[
     return x * 10 ** (curve / 20), [round(v, 1) for v in g]
 
 
+def even_gaps(x, sr, phrases, margin=0.04, excess=6.0):
+    """Lowers the noise between phrases that sounds louder than the others' (one take's wind, another place) down to
+    the median, with 15 ms fades: so it sounds like a single conversation. Nov 27, 2026: the gaps of a windy take sat at
+    −32 dB against −45 for the other takes and the creator heard "really weird jumps". "even_gaps": false turns it off."""
+    if os.path.exists(f"{P}/cut.json") and not load(f"{P}/cut.json").get("even_gaps", True):
+        return x, 0
+    gaps = []
+    for a, b in zip(phrases, phrases[1:]):
+        i, j = int((a["end"] + margin) * sr), int((b["start"] - margin) * sr)
+        if j - i > int(0.06 * sr):
+            gaps.append((i, j, 20 * np.log10(np.sqrt(np.mean(x[i:j] ** 2)) + 1e-9)))
+    if len(gaps) < 3:
+        return x, 0
+    med = float(np.median([h[2] for h in gaps]))
+    y, n, fd = x.copy(), 0, int(0.015 * sr)
+    for i, j, gap_level in gaps:
+        if gap_level > med + excess:
+            g = np.ones(j - i) * 10 ** ((med - gap_level) / 20)
+            k = min(fd, (j - i) // 2)
+            g[:k] = np.linspace(1, g[k], k); g[-k:] = np.linspace(g[-k - 1], 1, k)
+            y[i:j] *= g
+            n += 1
+    return y, n
+
+
 def build(name, x, sr):
     """Saves the version, limits it and builds its video with the cut's picture."""
+    x, n = even_gaps(x, sr, cut_map["phrases"])
+    if n:
+        print(f"{name}: {n} gaps between phrases lowered to the noise of the other takes")
     tmp, wav, mp4 = f"{P}/voice/_tmp.wav", f"{P}/voice/cut-v{N}-voice-{name}.wav", f"{P}/voice/cut-v{N}-voice-{name}.mp4"
     sf.write(tmp, x, sr, subtype="PCM_24")
     ff("-i", tmp, "-af", "alimiter=limit=-1.5dB:level=false:attack=3:release=60", "-c:a", "pcm_s24le", wav)
@@ -85,7 +113,10 @@ def splice(track_of):
             f = int((0.012 if len(pieces) == 1 else 0.006) * sr)
             seg[:f] *= np.linspace(0, 1, f); seg[-f:] *= np.linspace(1, 0, f)
             parts.append(seg)
-    return np.concatenate(parts), sr
+    x = np.concatenate(parts)
+    # the cut's filled tail (cut.py completes the air at the end with the last frame held): the voice too
+    length = int(round(cut_map["duration"] / FPS * sr))
+    return np.pad(x, (0, max(0, length - len(x))))[:length], sr
 
 
 if "--external" in sys.argv:
@@ -116,14 +147,20 @@ used = sorted({s["take"] for s in cut_map["segments"]})
 in_cut = {fid for s in cut_map["segments"] for fid in s["phrases"]}
 phrases_of = {t: [f for f in data["phrases"] if f["take"] == t and f["id"] in in_cut] for t in used}
 noise = {t["id"]: t["noise_dB"] for t in data["takes"]}
+WIND = set(load(f"{P}/cut.json").get("wind", [])) if os.path.exists(f"{P}/cut.json") else set()
 
 # 1. clean each take: clipped peaks, bass, noise (more of the clean signal mixed in if the take is noisy)
 clean, balance = {}, {}
 for t in used:
     src, out = f"{P}/work/audio/{t}.wav", f"{P}/voice/takes/{t}-clean.wav"
     mix = 0.8 if noise[t] > -32 else 0.65
+    # "wind" in cut.json: lows cut at 140 Hz and the full cleanup (on one reel a windy take went from −27 to −53 dB
+    # between phrases without lowering the voice)
+    high_pass = "highpass=f=140:p=2,highpass=f=140:p=2" if t in WIND else "highpass=f=75:p=2"
+    if t in WIND:
+        mix = 1.0
     # the model goes by name and ffmpeg runs in its folder: a Windows path (C:\…) would split the filter at the ":"
-    ff("-i", src, "-af", f"adeclip=threshold=8,volume=-6dB,highpass=f=75:p=2,arnndn=m={os.path.basename(RNNOISE)}:mix={mix}",
+    ff("-i", src, "-af", f"adeclip=threshold=8,volume=-6dB,{high_pass},arnndn=m={os.path.basename(RNNOISE)}:mix={mix}",
        "-c:a", "pcm_s24le", out, cwd=os.path.dirname(RNNOISE))
     x, sr = read(out)
     clean[t] = out

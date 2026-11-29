@@ -63,7 +63,11 @@ def _rel(p):
 # ---------------------------------------------------------------- checks (they return (ok, proof or what's missing))
 def exists(pattern, command):
     def f(P, video, N):
-        a = _newest(P, pattern)
+        # If the video is a version (cut-v8.mp4), the proof is that same version's file, not the newest one:
+        # on Nov 26, 2026 the review of cut v8 cited cut-v9.json because v9 already existed.
+        m = re.search(r"-v(\d+)\.", Path(str(video)).name) if video else None
+        exact = P / pattern.replace("-v*", f"-v{m.group(1)}") if m and "-v*" in pattern else None
+        a = exact if exact and exact.exists() else _newest(P, pattern)
         return (True, _rel(a)) if a else (False, f"{pattern} isn't there: {command}")
     return f
 
@@ -145,8 +149,9 @@ def quote_approved(P, video, N):
 
 # ---------------------------------------------------------------- the stages
 STAGES = {
-    3: {"name": "Voice cut", "skills": ["cut.py", "gaze.py", "review.py"],
+    3: {"name": "Voice cut", "skills": ["cut.py", "hear_pieces.py", "gaze.py", "review.py"],
         "lock": [("cut.py made the cut (never the transcriber's timings)", exists("voice/cut-v*.json", "python3 production/tools/cut.py <piece>")),
+                 ("hear_pieces.py heard the cut piece by piece (repetitions and false starts Whisper merges)", exists("voice/hearing-v*.txt", "python3 production/tools/hear_pieces.py <piece>")),
                  ("gaze.py said in which pieces the person looks at the lens", exists("voice/gaze-v*.json", "python3 production/tools/gaze.py <piece>"))],
         "axes": ["no cut eats a word", "the person is on screen only where they look at the lens", "even pace, no dead pauses", "it's understood in one go"]},
     4: {"name": "Voice", "skills": ["voice.py", "match_timbre.py", "listen.py"],
@@ -187,7 +192,7 @@ ALL = [("the piece's STATUS.md says this stage", status_says_stage)]
 # piece's folder, {video} the newest video in output/, {sheet} the newest effects sheet in work/ and {name} its name without
 # "-sheet" (effects-vN). The creative part (the script, the animation, the effects sheet) is the AI's work, with its skills.
 RUN = {
-    3: [["cut.py", "{piece}"], ["gaze.py", "{piece}"]],
+    3: [["cut.py", "{piece}"], ["hear_pieces.py", "{piece}"], ["gaze.py", "{piece}"]],
     4: [["voice.py", "{piece}"]],
     5: [["visual_script.py", "{piece}"]],
     6: [["blocks.py", "{piece}"]],

@@ -15,6 +15,7 @@ checks. Optional:
       with silence and a held frame. A brand that wants more air raises it here (Example preferred 0.45 s: with 0.3 s
       "it all went boom").
   "final_tail" (0.7 s): air after the piece's last word, so it does not end abruptly.
+  "wind" ([]): takes with wind on the microphone; their lows are cut (a 140 Hz filter). voice.py reads it too.
   "vad" (true; or {"pad_in": 0.06, "pad_out": 0.08, "min_gap": 0.1}; false turns it off): Silero VAD, the trained speech
       detector that ships with faster-whisper, tells the voice apart from breaths, traffic and echo. Each segment is
       trimmed to what is voice, with a margin so the first and last letters are not clipped, and stretched over an "s"
@@ -22,11 +23,19 @@ checks. Optional:
       "Corta tu voz…".
   "pace" ({"target": 5.8, "cap": 1.2}; false turns it off): speeds up only the parts said slowly to "target" syllables
       per second, never past "cap" times; the timbre does not change (atempo). The creator: "I say it a bit sung… make
-      it even faster".
+      it even faster". With "floor" (e.g. 1.1), all the voice goes at least at that speed.
   "check_words" (true), "names", "language" (auto), "check_model" ("large-v3"): at the end the cut is transcribed and
       compared word by word with what it should say; the differences come out as warnings.
   "adjustments": {"T01-06": {"voice_start": 16.02, "words": [...]}}: corrects by hand where a phrase's voice starts or
-      ends, and its words, when the transcriber mixed two versions of a sentence.
+      ends, and its words, when the transcriber mixed two versions of a sentence. With "fixed": true, that start (or
+      end) wins over Silero, for a word Silero marks late (measure it in the audio first).
+      With "breathers": [[t, s], ...] (seconds of the take), the silence that contains t is not cut short: s seconds of
+      the real pause (the take's picture and sound) stay before the next voice. It's the suspense the script asks for
+      ("[pause]"); without it Silero leaves it at 0.14 s (Nov 28, 2026). With "new_segment": true, the phrase starts
+      another segment even if it follows the previous one in the take: what was said between the two (a repetition)
+      is left out. With "remove": [[a, b], ...], that stretch of the take leaves the cut (the silence of a hesitation
+      inside the phrase). With "out_max": t (seconds of the take), the segment never ends after t (a click, or the
+      person turning away).
   Without "vad": "margin_in" (0.05 s), "margin_out" (0.09 s), "max_pause" (splits segments at long silences) and
       "remove_breaths" ({"threshold": 0.18, "keep": 0.04}: removes what has no pitch inside the segment).
 Leaves voice/cut-vN.mp4 (the raw takes cut together, with the original audio leveled) and voice/cut-vN.json
@@ -37,7 +46,7 @@ system.prepare(venv=True, args=1)
 
 import glob, os, re, sys
 import numpy as np
-from common import FPS, MODELS, envelope, ff, level, load, loudness, piece, read, save
+from common import FPS, MODELS, RNNOISE, envelope, ff, level, load, loudness, piece, read, save
 
 if len(sys.argv) < 2:
     sys.exit(__doc__)
@@ -45,12 +54,13 @@ P = piece(sys.argv[1])
 data = load(f"{P}/work/phrases.json")
 request = load(f"{P}/cut.json")
 MARGIN_IN, MARGIN_OUT = request.get("margin_in", 0.05), request.get("margin_out", 0.09)
+WIND = set(request.get("wind", []))  # takes with wind: their lows are cut (see the render)
 FINAL_TAIL = request.get("final_tail", 0.7)  # air after the piece's last word, so it does not end abruptly
 PAUSE = request.get("pause_between_segments", 0.12)  # minimum air between segments (voice to voice): jump cut
 MAX_PAUSE = request.get("max_pause")  # longest silence inside a segment; beyond that, separate segments
 by_id = {f["id"]: f for f in data["phrases"]}
 for fid, adj in request.get("adjustments", {}).items():  # hand corrections to a phrase's measurement
-    by_id[fid].update({k: v for k, v in adj.items() if k in ("voice_start", "voice_end", "words")})
+    by_id[fid].update({k: v for k, v in adj.items() if k in ("voice_start", "voice_end", "words", "fixed", "out_max", "breathers", "new_segment", "remove")})
     if "words" in adj:
         by_id[fid]["text"] = " ".join(w["t"] for w in adj["words"])
     by_id[fid]["warnings"] = [x for x in by_id[fid]["warnings"] if not x.startswith("start possibly")]
@@ -74,6 +84,7 @@ for fid in request["phrases"]:
     f = by_id[fid]
     lst = of_take[f["take"]]
     joined = segments and segments[-1][-1]["take"] == f["take"] and lst.index(f) == lst.index(segments[-1][-1]) + 1
+    joined = joined and not f.get("new_segment")  # "new_segment": true skips what lies between the two phrases
     # with "vad" segments are not split at pauses: Silero removes the silences inside, and two adjacent segments would overlap
     if joined and MAX_PAUSE is not None and request.get("vad", True) is False and f["voice_start"] - segments[-1][-1]["voice_end"] > MAX_PAUSE:
         joined = False
@@ -219,6 +230,9 @@ def speeds(tr, pieces):
     if not PACE:
         return [1.0] * len(pieces)
     target, cap = PACE.get("target", 5.8), PACE.get("cap", 1.2)
+    # "floor" (1.0 by default): every piece with voice goes at least this fast, even if it already runs at the target.
+    # The creator, Nov 26, 2026: "leave it at 1.1 or 1.2".
+    floor = min(PACE.get("floor", 1.0), cap)
     ws = [w for f in tr for w in f["words"]]
     out = []
     for q0, q1 in pieces:
@@ -226,7 +240,8 @@ def speeds(tr, pieces):
         n = sum(syllables(w["t"]) for w in ws if t0 < w["end"] <= t1 + 0.05)
         voiced = max(0.2, t1 - t0 - PAD_IN - PAD_OUT)
         r = n / voiced
-        out.append(round(min(cap, target / r), 3) if n >= 3 and r < target else 1.0)
+        v = round(min(cap, target / r), 3) if n >= 3 and r < target else 1.0
+        out.append(round(max(v, floor), 3) if n >= 3 else v)
     return out
 
 
@@ -237,19 +252,55 @@ for tr in segments:
     previous = lst[i - 1]["voice_end"] if i > 0 else 0.0
     following = lst[j + 1]["voice_start"] if j + 1 < len(lst) else audio[take][0].shape[0] / audio[take][1]
     a = max(previous + 0.03, tr[0]["voice_start"] - MARGIN_IN, 0)
-    b = min(following - 0.03, tr[-1]["voice_end"] + (FINAL_TAIL if tr is segments[-1] else MARGIN_OUT))
+    b = min(following - 0.03, tr[-1]["voice_end"] + (FINAL_TAIL if tr is segments[-1] else MARGIN_OUT), tr[-1].get("out_max", 1e9))  # "out_max": never after that (a click)
     ca, cb = int(np.ceil(a * FPS - 1e-6)), int(np.floor(b * FPS + 1e-6))  # snapped to the frame, within the margin
     if ca / FPS > tr[0]["voice_start"] - 0.02:
         ca = int(np.floor((tr[0]["voice_start"] - 0.02) * FPS))
-    if cb / FPS < tr[-1]["voice_end"] + 0.04:
+    if cb / FPS < tr[-1]["voice_end"] + 0.04 and "out_max" not in tr[-1]:
         cb = int(np.ceil((tr[-1]["voice_end"] + 0.04) * FPS))
     pieces, v0, v1 = [[ca, cb]], tr[0]["voice_start"], tr[-1]["voice_end"]
     if VAD is not None:  # the segment keeps what Silero hears as voice, with a margin
         parts = vad_pieces(take, ca / FPS, cb / FPS, previous + 0.03, following - 0.03)
         new = [[int(np.floor(p0 * FPS)), int(np.ceil(p1 * FPS))] for p0, p1 in parts]
         new = [q for q in new if q[1] - q[0] >= 2] or [[ca, cb]]
+        # "fixed": true in an adjustment: the voice starts (or ends) where it was measured by hand, even if Silero marks
+        # it late. On Nov 26, 2026 Silero marked one phrase 0.35 s late and another 0.9 s late.
+        # It works both ways: also to start later and leave out a knock before the voice.
+        if tr[0].get("fixed"):
+            new[0][0] = ca
+        if tr[-1].get("fixed"):
+            new[-1][1] = cb
+        if "out_max" in tr[-1]:  # never after that, even if Silero stretches the last "s" (the person turns away after)
+            new[-1][1] = min(new[-1][1], int(np.floor(tr[-1]["out_max"] * FPS)))
+        # "breathers": in the gap that contains t, s seconds of the real pause stay, not the 0.14 s jump cut
+        for f in tr:
+            for t, s in f.get("breathers", []):
+                for k in range(len(new) - 1):
+                    e, s0 = new[k][1], new[k + 1][0]
+                    if e / FPS - 0.15 <= t <= s0 / FPS + 0.15:
+                        short = max(0.0, s - (PAD_IN + PAD_OUT))
+                        new[k + 1][0] = max(e, s0 - int(round(short * FPS)))
+                        if new[k + 1][0] <= e:  # the real pause is shorter: it's kept whole
+                            new[k:k + 2] = [[new[k][0], new[k + 1][1]]]
+                        break
+        # "remove": [[a, b], ...] takes that stretch of the take out (a hesitation silence Silero took for voice)
+        for f in tr:
+            for qa, qb in f.get("remove", []):
+                fa, fb = int(round(qa * FPS)), int(round(qb * FPS))
+                split = []
+                for p0, p1 in new:
+                    if fb <= p0 or fa >= p1:
+                        split.append([p0, p1])
+                        continue
+                    if fa - p0 >= 2:
+                        split.append([p0, fa])
+                    if p1 - fb >= 2:
+                        split.append([fb, p1])
+                new = split or new
         if tr is segments[-1]:
             new[-1][1] = max(new[-1][1], cb)  # the piece's final tail is kept
+            if "out_max" in tr[-1]:
+                new[-1][1] = min(new[-1][1], int(np.floor(tr[-1]["out_max"] * FPS)))
         removed.append((tr[0]["id"], round(ca / FPS, 2), round((cb - ca - sum(q1 - q0 for q0, q1 in new)) / FPS, 2)))
         pieces = new
         ca, cb = pieces[0][0], pieces[-1][1]
@@ -283,6 +334,19 @@ for tr in segments:
                  "margin_before_ms": round((v0 - ca / FPS) * 1000), "margin_after_ms": round((cb / FPS - v1) * 1000),
                  "inner_pauses": pauses})
     cursor += length
+
+# full tail: if the take doesn't leave "final_tail" of air after the last word (it was closed before a click, or the
+# take ends), it's filled with the last frame held and the sound goes out with a fade. Nov 26, 2026: one take had a
+# click 0.4 s after the last word and the cut was left with a 0.3 s tail.
+FILL = 0
+if segs and request.get("fill_tail", True):
+    s_last, (q0l, q1l), v_last = segs[-1], segs[-1]["pieces"][-1], segs[-1]["speeds"][-1]
+    real_tail = (q1l / FPS - segments[-1][-1]["voice_end"]) / v_last
+    if real_tail < FINAL_TAIL - 0.03:
+        FILL = int(round((FINAL_TAIL - max(real_tail, 0)) * FPS))
+        s_last["length"] += FILL
+        s_last["tail_filled"] = FILL
+        cursor += FILL
 
 # words with their time in the piece (for captions and moments)
 piece_phrases = []
@@ -327,12 +391,23 @@ for s in segs:
         fd = 0.012 if len(s["pieces"]) == 1 else 0.006  # a short fade on every jump cut
         vv = f",setpts=PTS/{v},fps={FPS},trim=end_frame={nf}" if v != 1.0 else ""
         va = f",atempo={v},apad=whole_dur={dv:.5f},atrim=end={dv:.5f}" if v != 1.0 else ""
+        last = FILL and s is segs[-1] and m == len(s["pieces"]) - 1
+        if last:  # the last frame held and a 0.25 s fade into silence, until the tail is complete
+            pv += f",tpad=stop={FILL}:stop_mode=clone"
+            fo = min(0.25, dv)
+            fade_out = f"afade=t=out:st={dv - fo:.5f}:d={fo:.5f},apad=pad_dur={FILL / FPS:.5f}"
+        else:
+            fade_out = f"afade=t=out:st={dv - fd:.5f}:d={fd}"
         fc.append(f"[{e}:v]trim=start_frame={q0}:end_frame={q1},setpts=PTS-STARTPTS{vv},scale=720:-2{pv}[v{k}]")
-        fc.append(f"[{e}:a]atrim={a:.5f}:{a + d:.5f},asetpts=PTS-STARTPTS{va},volume={g:.2f}dB,afade=t=in:d={fd},afade=t=out:st={dv - fd:.5f}:d={fd}{pa}[a{k}]")
+        # "wind": ["T13"] in cut.json: that take's lows are cut (wind on a lavalier mic, almost all below 150 Hz).
+        # Nov 27, 2026: one take had a −23 dB floor against −43 for the take next to it.
+        hp = f"highpass=f=140:p=2,highpass=f=140:p=2,arnndn=m={os.path.basename(RNNOISE)}:mix=1," if s["take"] in WIND else ""
+        fc.append(f"[{e}:a]{hp}atrim={a:.5f}:{a + d:.5f},asetpts=PTS-STARTPTS{va},volume={g:.2f}dB,afade=t=in:d={fd},{fade_out}{pa}[a{k}]")
         k += 1
 fc.append("".join(f"[v{i}][a{i}]" for i in range(k)) + f"concat=n={k}:v=1:a=1[v][a0];[a0]alimiter=limit=-1.5dB:level=false[a]")
 ff(*ins, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", f"{base}.mp4")
+   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", f"{base}.mp4",
+   cwd=os.path.dirname(RNNOISE) if WIND else None)  # the cleanup model goes by its name (see voice.py)
 if VAD is not None:  # check the result with the same detector: no long gap without voice
     import subprocess, io
     import soundfile as sf

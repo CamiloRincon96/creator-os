@@ -1,8 +1,10 @@
 """Stage 3, first step: gets the recording ready to cut.
-Usage: python3 production/tools/prepare.py <piece> [--language es] [--names "Example."]
+Usage: python3 production/tools/prepare.py <piece> [--language es] [--names "Example."] [--mirror "video1.mp4,video2.mp4"]
 
 For each video in <piece>/source (in name order):
   - converts it to a fixed 30 fps with the audio starting at zero  -> work/takes/T01.mov and work/audio/T01.wav
+  - if it's in --mirror, flips the picture like a mirror (what was shot with the back camera looks like a selfie);
+    it's noted in work/takes/T01.mov.mirror and not repeated
   - transcribes it word by word                                    -> work/transcript/T01.json
   - splits it into phrases and measures where each phrase's voice really starts and ends
 Leaves work/phrases.json and work/TRANSCRIPT.md, which is what you read to choose the cut."""
@@ -19,6 +21,8 @@ if len(sys.argv) < 2:
 P = piece(sys.argv[1])
 language = sys.argv[sys.argv.index("--language") + 1] if "--language" in sys.argv else LANGUAGE
 hint = sys.argv[sys.argv.index("--names") + 1] if "--names" in sys.argv else None  # proper names, e.g. "Example."
+# videos that go mirrored (the creator, Nov 26, 2026: "the one shot with the back lens… flip it like a mirror so I look like a selfie")
+MIRROR = {e.strip() for e in sys.argv[sys.argv.index("--mirror") + 1].split(",")} if "--mirror" in sys.argv else set()
 sources = sorted(f for f in glob.glob(os.path.join(P, "source", "*")) if f.lower().endswith(VIDEOS + AUDIOS))
 if not sources:
     sys.exit("There are no videos or audio files in source/")
@@ -37,9 +41,20 @@ for n, src in enumerate(sources, 1):
            "-af", "aresample=48000,pan=mono|c0=c0", "-c:a", "pcm_s24le", mov)
         ff("-i", mov, "-vn", "-c:a", "pcm_s24le", wav)
     elif not os.path.exists(mov) or os.path.getmtime(mov) < os.path.getmtime(src):
+        if os.path.exists(mov + ".mirror"):
+            os.remove(mov + ".mirror")
         ff("-i", src, "-map", "0:v:0", "-map", "0:a:0", "-vf", f"fps={FPS}", "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "medium",
            "-crf", "12", "-g", "15", "-pix_fmt", "yuv420p", "-af", "aresample=48000:async=1:first_pts=0,pan=mono|c0=c0", "-c:a", "pcm_s24le", mov)
         ff("-i", mov, "-vn", "-c:a", "pcm_s24le", wav)
+    if os.path.basename(src) in MIRROR and not os.path.exists(mov + ".mirror"):
+        # only the picture: the audio is copied as is, so the .wav and the transcript still work
+        tmp = mov[:-4] + "-mirror.mov"
+        ff("-i", mov, "-map", "0", "-vf", "hflip", "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-g", "15",
+           "-pix_fmt", "yuv420p", "-c:a", "copy", tmp)
+        os.replace(tmp, mov)
+        with open(mov + ".mirror", "w") as f:
+            f.write("hflip\n")
+        print(f"{tid} {os.path.basename(src)}: mirrored")
     v0 = probe(mov if voice_only else src, "stream=nb_frames,avg_frame_rate,width,height:format=duration", "v:0")
     a0 = probe(src, "stream=start_time", "a:0")["streams"][0]
     x, sr = read(wav)
@@ -62,7 +77,10 @@ for n, src in enumerate(sources, 1):
     if g:
         groups.append(g)
     if len(groups) > 1 and len(groups[-1]) < 2:
-        groups[-2] += groups.pop()
+        # popped first: "groups[-2] += groups.pop()" wrote to the wrong position (with two groups it crashed and with
+        # more it overwrote another phrase). It happened on Nov 26, 2026 with a two-phrase take.
+        last = groups.pop()
+        groups[-1] = groups[-1] + last
 
     # a phrase of more than twelve words without punctuation is split at its deepest pause, if it has one
     def deepest(wa, wb):

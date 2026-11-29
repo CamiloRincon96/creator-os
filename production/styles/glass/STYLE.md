@@ -1,6 +1,6 @@
 # Style: glass
 
-An example identity for **to-camera reels with animation**. A brand can have several identities, one per type of video: the account where this one was born uses another for its covers, and each brand says which goes with which in its `BRAND.md` ("Identities"). It sits between corporate and premium, like presenting a company, but with the person on camera as the protagonist. It was born in the hook of a personal account's piece (November 17, 2026), from the 8 reference reels the creator chose. One of them, with a video inside a glass panel, is where the glass comes from.
+An example identity for **to-camera reels with animation** about **technology and tools**: what the creator builds and shares, the problem behind what they build, experiments and process. A brand can have several identities, one per type of video, each with its own style and rules in its `STYLE.md`; what they share lives in the brand's `BRAND.md` and in `production/`. The account where this one was born uses another for narrative explainers and another for its covers, and each brand says which goes with which in its `BRAND.md` ("Identities"). It sits between corporate and premium, like presenting a company, but with the person on camera as the protagonist. It was born in the hook of a personal account's piece (November 17, 2026), from the 8 reference reels the creator chose. One of them, with a video inside a glass panel, is where the glass comes from.
 
 **Status: approved** (Nov 17, 2026, with v23 of the first stretch of that piece). The creator: "That's our style… we're going to work with that… you can innovate… but more or less like this, I won't accept less than this". It's the floor for to-camera reels with animation; each piece can innovate on top of it. Still to do: the sound.
 
@@ -124,6 +124,22 @@ Each step is told with the thing itself, not with a symbol:
 
 When the person is on camera between steps, the key word goes behind their head (with their cutout) or in glass under the chin, never over the face.
 
+## The identity's own rules (they came from the brand's BRAND.md)
+
+They moved here on Nov 23, 2026, word for word, when the account was organized by identities. Another identity of the same account follows the rules of its own `STYLE.md`.
+
+- **When the topic is a tool:** what it does and how it works, in 5 or 6 short steps seen on screen with real footage. Not every stage, and no "use such-and-such platform".
+- **The person on screen: 40 to 50 % of the video** (`person_target: 0.45`; the creator asked for it on Nov 16, 2026: "a higher percentage… 10, 20 %"), only in takes where they look at the lens (`gaze.py`). The rest, screen footage and animation (`production/LESSONS.md`).
+- **The takes' color carries the brand's identity** (the creator, Nov 17, 2026: "use the brand's one, that ice blue… so it matches"):
+  - natural Lumetri: more contrast, open shadows without crushing the blacks, warm skin and a little sharpness;
+  - on top, a Color Balance that takes the shadows to ice blue (shadows R −10, G +2, B +10; mids R −2, B +2; highlights R +4, B −3; preserving luminosity).
+
+  The skin doesn't change and the blacks stay black: with B +18 a black t-shirt turned navy blue, and it was lowered. Save the graded After Effects project as the piece's template: one block for wide shots and one for close-ups.
+- **Editing style: the person is the protagonist, not the graphics** (Nov 17, 2026, rejecting a hook with giant numbers in front: "you're covering me… I'd rather you played with little zooms, little things and effects; the numbers off to one side, coming out somehow"):
+  - nothing big in front of them: text and numbers go small or medium, to one side, and come out from somewhere, for example from behind their body (with the cutout) or sliding in from the edge;
+  - the energy comes from short, soft push-ins on each accent, swipes, motion blur and subtle lights, not flashes that cover the screen;
+  - effects are details that go along, not the show.
+
 ## Kit
 
 A generic, brand-neutral version lives in the example brand: `brands/example/reel/src/glass/` (its `README.md` says what each piece is and the part of the floor it serves; the `GlassDemo` composition shows it in motion with no footage). Colors and the main font come from the brand's `src/brand.ts`; the identity's own choices are in `src/glass/theme.ts`.
@@ -146,6 +162,7 @@ Built per piece, with the piece's real material: panes with motion inside (a cal
 
 ## History
 
+- **Nov 23, 2026:** it becomes the identity for technology and tools, and received from the brand's `BRAND.md` the four rules that were only its own.
 - **Nov 17, 2026, v19:** glass with video inside instead of the white cards, and the reveal almost without text. The creator: "much better".
 - **Nov 17, 2026, v20:** the pieces come out from behind the person and the previous one moves back. The errors stack up behind the warning, with no small type. The final window is two panes the size of what they show, with big type, and the flash follows the finger. The creator's request: "more dynamism… that they could come out from behind… a better distribution of the space".
 - **Nov 17, 2026, v21-v24:** full-screen scenes. Invented screens were dropped for real material (v22), the reel feed was added (v23) and the creator approved the style: "I won't accept less than this". The full reel (v24) added the recipes for step scenes. Its standard went into `production/REELS-WORKFLOW.md` and the generic kit into `brands/example/reel/src/glass/`.

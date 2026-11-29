@@ -181,6 +181,17 @@ python3 production/tools/prepare.py <piece> --names "<the brand's proper names>"
    - and, only if needed, `adjustments` (where a phrase really starts when the transcriber mixed it with another).
 
    If a phrase lasts long for its words, it was most likely said twice inside: transcribe that stretch again and use the clean version.
+
+   **The method that made the cut perfect** (the creator, Nov 29, 2026, v12 of a personal-account reel: "it came out perfect… so it keeps catching everything like this"). With many repeated takes, the times in `TRANSCRIPT.md` lie: Whisper spreads a word over seconds of silence or merges two versions into one. So:
+   - **Every candidate is transcribed again on its own**, cutting the take from a little before to a little after the phrase. That tells you which take says what and where each word really starts.
+   - **Compare by eye** each candidate on a strip of the eyes up close, at 3 to 4 frames per second. Keep the one with eyes open and looking at the lens, above all in the hook, the cameos and the ending.
+   - **Measure every start in the audio,** in 20 ms steps. If the cut falls with the voice already sounding (more than −25 dB in the first 40 ms), the word is clipped: set `voice_start` with `"fixed": true` just before the first burst of voice. A "the cut falls inside…" warning over measured silence is the transcriber's mistake, not a bad cut.
+   - **The `adjustments` tools:**
+     - `breathers`: keeps the real suspense pause the script marks, with the take's picture, instead of the jump cut;
+     - `remove`: takes out a hesitation silence inside a phrase;
+     - `new_segment`: skips a repetition between two consecutive phrases;
+     - `out_max`: cuts before the person turns away or looks down.
+   - **The pause before the punchline** is 0.3 s, and the phrase comes in with a short "s": a long pause followed by a dragged "s" sounds like "psst".
 3. `python3 production/tools/cut.py <piece>`. By default it edits the way that was approved on the first "glass" reel (16 Nov 2026):
    - **Silero VAD,** the speech detector that ships with Whisper, decides what is voice. Each segment is trimmed to it, without breaths, noise or echo, and stretched over the "s" at the edges.
    - **YouTube jump cuts:** 0.12 s of air between sentences.
@@ -189,6 +200,7 @@ python3 production/tools/prepare.py <piece> --names "<the brand's proper names>"
 
    Read the warnings before showing anything. Tell each one to the creator in plain words and with the second ("At second 12 you can hear “hands”: that's how you said it"), and don't hide it. If the creator or the brand want another pace, change it in `cut.json` (`pause_between_segments`, `pace`, `vad`). Example, for instance, preferred 0.45 s of air.
 4. **Review the cut by the picture and by the voice, always, before showing it:**
+   - `python3 production/tools/hear_pieces.py <piece>` hears the cut piece by piece: it splits each piece at its silences and transcribes each bit on its own. With long phrases Whisper merges repetitions ("A single… a single block", "However… however") and `cut.py`'s check doesn't see them; here they come out twice. Whatever repeats, is left over or comes out empty (a mumble, a false start) is fixed in `cut.json`, then cut and hear again. It leaves `voice/hearing-vN.txt`, which the lock requires.
    - `python3 production/tools/gaze.py <piece>` checks every piece of the cut and leaves `voice/gaze-vN.jpg`: the eyes up close, piece by piece, green when looking at the lens and red when not. Claude looks at the whole sheet. Pieces where the person doesn't look, reads, leaves the frame or is blurry can't go on camera.
    - `python3 production/tools/review.py <piece>/voice/cut-vN.mp4 --stage 3 --cut <piece>` reviews the whole cut:
      - the walkthrough, every cut and the eyes;
