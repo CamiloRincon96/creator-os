@@ -78,9 +78,9 @@ def main():
     if not cut or not cut.exists():
         sys.exit("There is no voice/cut-vN.json: run cut.py first")
     v = re.search(r"v(\d+)", cut.name).group(1)
-    wav = Path(a.voice) if a.voice else next((p for p in (P / "voice" / f"cut-v{v}-original-voice.wav", P / "voice" / f"cut-v{v}.mp4") if p.exists()), None)
+    wav = Path(a.voice) if a.voice else next((p for p in (P / "voice" / f"cut-v{v}-voice-original.wav", P / "voice" / f"cut-v{v}.mp4") if p.exists()), None)
     if not wav:
-        sys.exit(f"Couldn't find the voice of cut v{v} (voice/cut-v{v}-original-voice.wav or voice/cut-v{v}.mp4)")
+        sys.exit(f"Couldn't find the voice of cut v{v} (voice/cut-v{v}-voice-original.wav or voice/cut-v{v}.mp4)")
     data = json.loads(cut.read_text(encoding="utf-8"))
     x = read_audio(wav)
     f0, en = pitch(x)
