@@ -336,6 +336,8 @@ def close(P, video, N=None):
     if r.returncode:
         sys.exit("review.py didn't finish: fix it and close again.")
     report = rel(locks.report_of(video))
+    if locks.inherited_picture(video):
+        return  # sound video: it inherits its picture's review; it isn't looked at again and no other reviewer is launched
     print(f"""
 Now, in this order (the automatic check won't let the turn end with this video half done):
   1. Look at EVERY image listed in {report} and write "## What I saw"; resolve the "## Visual floor".

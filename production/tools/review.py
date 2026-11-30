@@ -35,6 +35,18 @@ if not video.exists():
     sys.exit(f"{video} does not exist")
 op = lambda k, d=None: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d
 import locks
+# A sound video with the same picture as an animation already reviewed isn't reviewed by eye again: it inherits that review
+# and only the sound is reviewed (rule of Nov 30, 2026, locks.inherit).
+if locks.inherited_picture(video):
+    img = locks.inherited_picture(video)[0]
+    missing_ = locks.inherit(video)
+    print(f"Picture inherited from {img.name} (the same picture, byte for byte): its review counts here and isn't repeated.")
+    print(f"Report: {locks.report_of(video)}")
+    for f in missing_:
+        print(f"  [ ] {f}")
+    if not missing_:
+        print("  Sound reviewed and no words covered. What's left is listening to it: the person decides that.")
+    sys.exit(0)
 STAGE = int(op("--stage")) if op("--stage") else None
 if STAGE is not None and STAGE not in locks.STAGES:
     sys.exit(f"Unknown stage {STAGE}: python3 production/tools/locks.py says which ones there are")

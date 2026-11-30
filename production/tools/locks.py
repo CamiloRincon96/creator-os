@@ -10,6 +10,7 @@ late or halfway, and the creator ended up being the quality control ("let's set 
 
     python3 production/tools/locks.py              # what each stage requires
     python3 production/tools/locks.py <video> N    # how stage N's lock stands for that video
+    python3 production/tools/locks.py refresh <video> N   # rewrites it in its REVIEW.md (after «Style rules»)
 """
 import system
 
@@ -315,14 +316,109 @@ def report_of(video):
     return v.with_name(v.stem + "-review") / "REVIEW.md"
 
 
+# ---------------------------------------------------------------- the inherited picture (sound videos)
+# Rule (the creator, Nov 30, 2026: "why are we reviewing the same thing over and over?"): a sound video
+# (output/effects-vN-with-music.mp4 / -no-music.mp4) that carries the SAME picture, byte for byte, as an animation already
+# reviewed is not reviewed by eye again: it inherits that review and only the sound is reviewed (effects.py review: Whisper
+# word by word and real-sfx's critique). If the picture changed in a single byte, it inherits nothing and is reviewed whole.
+_MD5 = {}
+
+
+def md5_picture(video):
+    """The MD5 of the video without its audio (packet copy, no decoding: seconds). None if it couldn't be done."""
+    v = Path(video)
+    key = (str(v.resolve()), v.stat().st_mtime, v.stat().st_size)
+    if key not in _MD5:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(v), "-map", "0:v:0", "-c", "copy", "-f", "md5", "-"],
+                           capture_output=True, text=True)
+        _MD5[key] = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+    return _MD5[key]
+
+
+def inherited_picture(video):
+    """(the animation it inherits from, the working folder of its sound) or None. Only for effects-vN-*.mp4 whose sheet
+    (work/effects-vN-sheet.json) names a video with the same picture."""
+    v = Path(video)
+    m = re.match(r"(effects-v\d+)-(with|no)-music$", v.stem)
+    P = piece_of(v)
+    if not m or P is None:
+        return None
+    sheet = P / "work" / f"{m.group(1)}-sheet.json"
+    try:
+        img = P / json.loads(sheet.read_text(encoding="utf-8"))["video"]
+    except (OSError, ValueError, KeyError):
+        return None
+    if not img.exists() or img.resolve() == v.resolve():
+        return None
+    a, b = md5_picture(v), md5_picture(img)
+    if not a or a != b:
+        return None
+    return img, P / "work" / "effects" / m.group(1)
+
+
+def inherit(video):
+    """Writes the sound video's REVIEW.md: its animation's review (as is, with the reviewer and the rules) and, below it,
+    the sound. That way Montage and the automatic check read it like any other. Returns what's missing in the sound."""
+    h = inherited_picture(video)
+    if not h:
+        return None
+    img, work = h
+    missing_ = []
+    rev_img = report_of(img)
+    snd = work / "review.md"
+    if not snd.exists() or snd.stat().st_mtime < Path(video).stat().st_mtime:
+        missing_.append(f"the sound review is missing: python3 production/tools/effects.py review {_rel(piece_of(video))} --name {work.name}")
+    else:
+        t = snd.read_text(encoding="utf-8")
+        kind = "with-music" if Path(video).stem.endswith("with-music") else "no-music"
+        m = re.search(rf"\*\*{kind}:\*\*.*?(\d+) word\(s\) really covered", t)
+        if not m:
+            missing_.append(f"{_rel(snd)} doesn't have the word-by-word proof of {kind}: run effects.py review again")
+        elif int(m.group(1)):
+            missing_.append(f"{_rel(snd)}: an effect covers {m.group(1)} word(s) in {kind}: lower it with \"adjust\" or use a shorter whoosh")
+    if not rev_img.exists():
+        missing_.append(f"waiting for the picture's review ({_rel(img)}): this video inherits it")
+        return missing_
+    body = rev_img.read_text(encoding="utf-8")
+    head = (f"> **Inherited picture** from `{_rel(img)}` (the same picture, MD5 {md5_picture(img)}): its review counts here and "
+            f"isn't repeated. This report only adds the sound (rule of Nov 30, 2026). It rewrites itself: don't edit it by hand.\n\n")
+    sound = "\n## Sound (effects.py review)\n\n" + (snd.read_text(encoding="utf-8") if snd.exists() else "(missing)\n")
+    dest = report_of(video)
+    dest.parent.mkdir(exist_ok=True)
+    new = head + body.rstrip() + "\n" + sound
+    if not dest.exists() or dest.read_text(encoding="utf-8") != new:
+        dest.write_text(new, encoding="utf-8")
+    return missing_
+
+
 def video_status(video):
-    """(list of what's missing, the report read or None). A report older than the video doesn't count: the video changed after it."""
+    """(list of what's missing, the report read or None). A report older than the video doesn't count: the video changed after it.
+    A sound video with the picture of an animation already reviewed inherits that review (inherit)."""
+    of_sound = inherit(video)
+    if of_sound is not None:
+        img = inherited_picture(video)[0]
+        rev_img = report_of(img)
+        if not rev_img.exists():
+            return of_sound, None
+        missing_img, r = video_status(img)
+        if missing_img:
+            of_sound.append(f"waiting for the full review of its picture ({_rel(img)}), which it inherits")
+        return of_sound, r
     rev = report_of(video)
     if not rev.exists():
         return ["it has no review: run review.py <video> --stage N (or stage.py <piece> close <video>)"], None
     if rev.stat().st_mtime < Path(video).stat().st_mtime:
         return ["the video changed after its review: review it again"], None
-    r = read_review(rev.read_text(encoding="utf-8"))
+    t = rev.read_text(encoding="utf-8")
+    if "## Style rules" in t:  # the lock was written before the rules: check it again
+        m = re.search(r"^## Stage (\d+) ·", t, re.M)
+        if m:
+            try:
+                refresh(video, int(m.group(1)))
+                t = rev.read_text(encoding="utf-8")
+            except SystemExit:
+                pass
+    r = read_review(t)
     return missing(r), r
 
 
@@ -372,8 +468,24 @@ def section(video, N):
     return L
 
 
+def refresh(video, N):
+    """Checks the lock again and rewrites its section in REVIEW.md. It's needed because review.py writes the lock when it
+    creates the report, BEFORE «What I saw» and «## Style rules» are filled in (Nov 29, 2026: the report still said
+    "13 of 13 are missing" with all 13 rules already verified)."""
+    rep = report_of(video)
+    t = rep.read_text(encoding="utf-8")
+    m = re.search(r"(### Lock\n\n(?:<!--[\s\S]*?-->\n)?)((?:- \[[ x]\].*\n?)+)", t)
+    if not m:
+        sys.exit(f"{_rel(rep)} has no «### Lock»: run review.py --stage {N}")
+    lines = "".join(f"- [{'x' if ok else ' '}] {line} · {proof}\n" for line, ok, proof in check(video, N))
+    rep.write_text(t[:m.start(2)] + lines + t[m.end(2):], encoding="utf-8")
+    return lines
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
+    if len(sys.argv) == 4 and sys.argv[1] == "refresh":
+        print(refresh(sys.argv[2], int(sys.argv[3])), end="")
+    elif len(sys.argv) == 3:
         for line, ok, proof in check(sys.argv[1], int(sys.argv[2])):
             print(f"[{'x' if ok else ' '}] {line} · {proof}")
     else:

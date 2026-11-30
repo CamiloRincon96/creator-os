@@ -18,7 +18,9 @@ The sheet (Claude writes it from the moments in the animation's code; which soun
          · layer: sits under another sound at the same instant (not leveled) · fixed: keeps its "gain" (dB).
   Optional per effect: "adjust" (dB on top of its level: −3 to −7 if a whoosh's tail touches the next word), "highpass" (Hz; on a
   low hit, 60 to 120: at 170 it loses its body), "slice" [from, length], "anchor" (peak, start, end), "role" (whoosh, hit, paper,
-  camera, riser… otherwise real-sfx's index says), "gain".
+  camera, riser… otherwise real-sfx's index says), "gain",
+  "pitch" (semitones, −12 to 12: something that builds up rises in pitch step by step; the creator, Nov 30, 2026, on the
+  blocks that get added: "I felt it needed that kind of adding effect").
 
 mix:
   1. the base: the voice (the video's audio) and the music bed with soft 2:1 ducking, in work/effects/<name>/;
@@ -149,6 +151,8 @@ def realsfx_sheet(h, base, with_music, gains):
             c["highpass"] = e["highpass"]
         if e.get("slice"):
             c["slice"] = e["slice"]
+        if e.get("pitch"):
+            c["pitch"] = float(e["pitch"])  # semitones (−12 to 12), without changing the length
         if e.get("anchor"):
             c["anchor"] = e["anchor"]
         c["gain_db"] = round(gains.get(i, e.get("gain", 0.0)), 1)
