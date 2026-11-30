@@ -315,7 +315,10 @@ for key in declared:
 notes.append("After Effects MCP server (paid: the Adobe subscription) and Higgsfield MCP server (paid, by credits): declared in .mcp.json, "
              "and Claude Code asks whether to turn them on. If the person doesn't pay for them, they say no; they can be turned on later. "
              "In After Effects: Settings (Preferences) → Scripting & Expressions → \"Allow Scripts to Write Files and Access Network\". "
-             "Higgsfield asks for its login the first time and is always quoted before spending")
+             "Higgsfield asks for its login the first time and is always quoted before spending. If After Effects is newer than what "
+             "the MCP knows («Could not locate After Effects»), save its path in the AE_MCP_EXE variable on that computer")
+notes.append("Codex (optional, free with a ChatGPT plan): images with image.py without spending credits. It comes in the ChatGPT app, "
+             "in the Codex extension for VS Code or with npm install -g @openai/codex; sign in with codex login")
 notes.append("ElevenLabs (optional, voice): connect the ElevenLabs connector in claude.ai → Settings → Connectors. Adobe Podcast (optional): your own session in Chrome with Claude in Chrome")
 
 # ---------------------------------------------------------------- 7. Instagram tokens (the person sets them)

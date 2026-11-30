@@ -147,6 +147,44 @@ def quote_approved(P, video, N):
     return True, done[-1][:160]
 
 
+def style_of(P):
+    """The piece's style (module): what its script, its brief or its STATUS says ("Style: glass" or production/styles/<x>/)."""
+    for name in ("script.md", "brief.md", "STATUS.md"):
+        f = P / name
+        if not f.exists():
+            continue
+        t = f.read_text(encoding="utf-8")
+        m = re.search(r"production/styles/([\w-]+)/", t) or re.search(r"Style:\s*\**\s*([\w-]+)", t)
+        if m and (REPO / "production" / "styles" / m.group(1).lower() / "STYLE.md").exists():
+            return m.group(1).lower()
+    return None
+
+
+def style_rules(P, video, N):
+    """Stages 7 and 10: every rule in the «Checklist» of the piece's STYLE.md, copied into REVIEW.md under
+    «## Style rules» and checked [x] after verifying it in the video. Born on Nov 29, 2026: the creator asked that an
+    approved style be "a rule… strict… I don't want to repeat this again"."""
+    s = style_of(P)
+    if not s:
+        return True, "the piece declares no style (script.md: «Style: <module>»)"
+    sty = REPO / "production" / "styles" / s / "STYLE.md"
+    text = sty.read_text(encoding="utf-8")
+    m = re.search(r"^#{2,3}\s.*Checklist.*$", text, re.M)
+    if not m:
+        return True, f"{_rel(sty)} has no «Checklist»"
+    checklist = section_of(text, re.sub(r"^#+\s*", "", m.group(0)).strip()) or ""
+    rules = [l for l in checklist.split("\n") if re.match(r"^\s*- \[ \]", l)]
+    if not rules or not video:
+        return True, f"{_rel(sty)}: no rules to check"
+    rep = report_of(video)
+    done = section_of(rep.read_text(encoding="utf-8"), "Style rules") if rep.exists() else None
+    checked = len(re.findall(r"^\s*- \[[xX]\]", done or "", re.M))
+    if checked < len(rules):
+        return False, (f"{len(rules) - checked} of {len(rules)} rules of {_rel(sty)} are missing: copy its «Checklist» into "
+                       f"{_rel(rep)} under «## Style rules» and check [x] each one only after verifying it in the video")
+    return True, f"{checked} rules of {s} verified in {_rel(rep)}"
+
+
 # ---------------------------------------------------------------- the stages
 STAGES = {
     3: {"name": "Voice cut", "skills": ["cut.py", "hear_pieces.py", "gaze.py", "review.py"],
@@ -164,9 +202,10 @@ STAGES = {
         "lock": [],
         "axes": ["even color from take to take", "skin and framing", "nothing they don't want to show (the house)"]},
     7: {"name": "Animation", "skills": ["Remotion or HyperFrames", "the brand's style (production/styles/)", "REELS-QUALITY.md", "review.py"],
-        "lock": [],
+        "lock": [("every mandatory rule of the piece's style, verified in the video («## Style rules»)", style_rules)],
         "axes": ["hook (0 to 3 s)", "constant stimulus (something every 0.5 to 1 s)", "it's understood without knowing the tool", "visual before text, and the text can be read",
-                 "one world: the identity from start to end", "the person: looks at the lens and nothing covers their face"]},
+                 "one world: the identity from start to end", "the person: looks at the lens and nothing covers their face",
+                 "the style's mandatory rules (production/styles/<module>/STYLE.md), one by one"]},
     8: {"name": "AI and retouching", "skills": ["Higgsfield (only with an approved quote)", "quote.py"],
         "lock": [("the quote approved by the person before generating", quote_approved)],
         "axes": ["it looks real, not \"made with AI\"", "consistent with the person and the place"]},
@@ -176,8 +215,9 @@ STAGES = {
         "axes": ["sound hook (something on frame 0)", "the effects can be heard (at the voice's level)", "nothing childish or \"laser beams\"", "the voice is always clear",
                  "the music low and even, no surges"]},
     10: {"name": "Review", "skills": ["review.py", "faces.py", "listen.py"],
-         "lock": [("faces.py check: nothing covers the face", faces_clear)],
-         "axes": ["hook", "pace", "clarity", "sound", "identity", "voice"]},
+         "lock": [("faces.py check: nothing covers the face", faces_clear),
+                  ("every mandatory rule of the piece's style, verified in the video («## Style rules»)", style_rules)],
+         "axes": ["hook", "pace", "clarity", "sound", "identity (the style's mandatory rules)", "voice"]},
     11: {"name": "Delivery", "skills": ["instagram-agent:ig-caption + caption.py", "faces.py cover", "PUBLISH.md"],
          "lock": [("faces.py check: nothing covers the face", faces_clear),
                   ("the final folder with the video, copy.txt (two lines, no hashtags), the cover and PUBLISH.md", final_folder)],

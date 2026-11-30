@@ -16,7 +16,7 @@ The path of a `REVIEW.md` (left by `production/tools/review.py <video> --stage N
 1. The whole `REVIEW.md`: the data, the warnings from what was measured, what is heard against the text, the eye list, the visual floor, the stage's lock and what the author wrote in "What I saw" (that's their version of the facts; you check it).
 2. **All the images** listed in "What to look at" (the walkthrough every 0.5 s, the cuts, the eyes, the colors), with Read, one by one. Without looking at all of them you don't score.
 3. The rules: `production/REELS-QUALITY.md` (the floor and the traps), `production/LESSONS.md` (the "Always" block and the stage's block), and depending on the stage:
-   - 7 (animation): the piece's style `STYLE.md` in `production/styles/`;
+   - 7 and 10: the piece's style `STYLE.md` in `production/styles/` (its rules are MANDATORY) and, in `REVIEW.md`, the «Style rules» section: you check every `[x]` against the images. If a checked rule is not met in the video, the style-rules axis gets 4 at most and you say so with the second and the image;
    - 9 (sound): `production/SOUNDS.md` and, from the mix, `work/effects/<name>/review.md`, `levels.json`, `mix.png` and `hook.png` (look at them);
    - 11 (delivery): the final folder (`brands/<brand>/finals/<project>/`): `copy.txt`, `PUBLISH.md` and `suggested-cover.jpg` (look at it).
 4. What the person already said: `brands/<brand>/BRAND.md`, `brands/<brand>/OWN-STYLE.md` if it exists, and in Montage `node montage/cli.mjs history <project>` (their notes) and `node montage/cli.mjs ratings <project>` (if the reviewer has been scoring too high, be tougher).

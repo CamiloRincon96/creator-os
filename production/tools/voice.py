@@ -29,11 +29,25 @@ TARGET, MAXIMUM = -16.0, 8.0  # LUFS per phrase; how far a phrase may move relat
 os.makedirs(f"{P}/voice/takes", exist_ok=True)
 
 
+# How much of each phrase's difference from the median gets corrected. 1.0 left every phrase at exactly the same volume
+# (0.17 LU between phrases against 1.37 in the raw take), and that is the "monotone" voice the creator already rejected
+# ("Don't flatten the voice", LESSONS stage 4); with 0.5 half of its natural variation stays and the big jumps get fixed.
+# Nov 29, 2026. Change it in cut.json with "level": 0.5.
+PARTIAL = 0.5
+
+
 def level_phrases(x, sr, phrases, t0=lambda f: f["voice_start"], t1=lambda f: f["voice_end"]):
-    """Raises or lowers each phrase to the same loudness, with the change spread over the silences."""
-    g = [TARGET - loudness(x[int(t0(f) * sr):int(t1(f) * sr)], sr) for f in phrases]
-    med = float(np.median(g))
+    """Brings each phrase toward the same loudness (only part of the difference, PARTIAL), with the change spread over
+    the silences."""
+    # a phrase with no length (end before start in the map) gave NaN and muted the whole track (Nov 29, 2026): it is
+    # measured over at least 0.2 s and an invalid measurement takes the median of the others
+    g = [TARGET - loudness(x[int(t0(f) * sr):max(int(t1(f) * sr), int(t0(f) * sr) + int(0.2 * sr))], sr) for f in phrases]
+    valid = [v for v in g if np.isfinite(v)]
+    med = float(np.median(valid)) if valid else 0.0
+    g = [v if np.isfinite(v) else med for v in g]
     g = [float(np.clip(v, med - MAXIMUM, med + MAXIMUM)) for v in g]
+    partial = load(f"{P}/cut.json").get("level", PARTIAL) if os.path.exists(f"{P}/cut.json") else PARTIAL
+    g = [med + (v - med) * partial for v in g]
     curve = np.full(len(x), med)
     edges = [0] + [int((t1(a) + t0(b)) / 2 * sr) for a, b in zip(phrases, phrases[1:])] + [len(x)]
     for v, a, b in zip(g, edges, edges[1:]):
@@ -179,13 +193,14 @@ for t in used:
     out = f"{P}/voice/takes/{t}-local.wav"
     ff("-i", clean[t], "-af", eq, "-c:a", "pcm_s24le", out)
     x, sr = read(out)
-    # 3. level phrase by phrase
-    x, g = level_phrases(x, sr, phrases_of[t])
-    print(f"      gain per phrase (dB): {g}")
     sf.write(out, x, sr, subtype="PCM_24")
     track[t] = (x, sr)
 
+# 3. level phrase by phrase over the assembled cut: a take's phrases carry bits that are not in the cut (repetitions,
+#    false starts) and measuring there gave jumps of up to 4.3 LU on one reel (Nov 29, 2026)
 x, sr = splice(track)
+x, g = level_phrases(x, sr, cut_map["phrases"], lambda f: f["start"], lambda f: f["end"])
+print(f"      gain per phrase (dB): {g}")
 build("local", x, sr)
 
 # the track to upload to an external enhancer: the original cut, with only the peaks repaired
