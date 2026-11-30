@@ -140,6 +140,7 @@ Gather references: "Do you have a reel you like as a reference? Paste me the lin
 - Talk through the idea: propose **5 to 7 options** of hook, body and call to action, as in step 5 of `/creator-ideas`, and, for each sentence, what could be seen. If the piece comes from an idea that is already closed, only redo what the creator asks for, also with 5 to 7 options. Remind the creator of what they said they wanted to see. Skills: `instagram-agent:ig-reel` (hooks and spoken script), `instagram-agent:ig-human` (so it sounds like them), `instagram-agent:ig-viral` if they ask to see what is working.
   - They go numbered, one line each, and you ask them to answer with the numbers ("hook 3, ending 1") or with what they would change. AskUserQuestion does not work here: it takes up to 4.
 - Check the facts against the brand's repo. Whatever does not exist yet is noted in the brief and you ask the creator how to show it, with options; they decide (no label by default).
+- **Retention, in the script:** the counterintuitive fact in the first 2 s; what it's about is clear in under 2 s; the beats joined by "but" or "therefore", never "and then"; an open loop that doesn't close until the payoff; a new reveal or question every 10–15 s; short sentences with their key word in bold and a "/" where each pause goes (that guides the recording and the cut); an ending people want to send to someone or that loops back into the start.
 - The script's "Camera" column says where each push-in goes.
 - Write `script.md` with the full scene table (shot, says, shows, on-screen text, camera, sound, seconds) and the counts: percentage of person on screen, number of scenes, average visual change.
 - **Approves:** the script. Where: the table summarized in the chat and `brands/<brand>/pieces/<piece>/script.md`. **Check:** that it sounds like you when read aloud; what is seen and heard on frame 0 (the hook); that whatever is promised exists.
@@ -222,7 +223,13 @@ Say: "I'm making your voice clean and even, on your computer. If you chose to tr
 
 ```bash
 python3 production/tools/voice.py <piece>
+python3 production/tools/intonation.py <piece>
 ```
+
+**Intonation (Claude can't hear: it measures it).** `intonation.py` leaves `voice/intonation-vN.md`: per phrase, how much the pitch moves (under 3 semitones sounds flat), the speed (over 4.2 words/s is rushed), the missing pauses at periods, commas and before a turn, and which word stands out. Sum it up for the person in 3 lines and offer, from free to paid:
+- bring back the key pauses, short (0.1–0.22 s): inside a take, with `breathers` in cut.json; on the voice that is already cut, ONLY with `python3 production/tools/pauses.py <voice.wav> <output.wav> --at <seconds…>`, which only stretches real silences of 0.12 s or more and refuses where the speech is continuous (Nov 29, 2026: at the transcriber's timings the pauses split three words; in a 60 ms gap they left a "mini cut"). Never by hand. Then transcribe the video (`review.py --text`) and check that no word came out split;
+- re-record only the flat phrases that matter, with their direction (which word to lift, where to stop, 3 takes);
+- if they have it (it's paid), a cloned voice with intonation (ElevenLabs v3) only where their lips aren't seen, warning that it stops being their own delivery.
 
 It leaves two versions (`original`, leveled, and `local`, cleaned) and `voice/cut-vN-to-enhance.wav`. It levels **sentence by sentence** (it corrects the mic being closer or farther) and matches the tone between takes.
 
@@ -311,14 +318,14 @@ Say: "Now I'm animating the reel. First I'll show you the 2 or 3 hardest moments
 - the `STYLE.md` of the brand's identity for this type of video ("Identities" in its `BRAND.md`), with its list of yes and no;
 - its kit in `brands/<brand>/reel/` (for "glass", the generic one is in `brands/example/reel/src/glass/`, with its README).
 
-**Generated images:** first with the creator's ChatGPT subscription, `python3 production/tools/image.py <folder> <name.png> "<description>" [--from <image>] [--vertical]` (Codex `$imagegen`, 0 credits, ~1 min; it uses the newest Codex there is: the CLI, the ChatGPT app or the VS Code extension). The states of one scene are made by editing the same image with `--from`, so the camera and the light don't change. Before sending anything of the creator (their face), tell them in one line. Higgsfield stays for video, with a quote. Every image passes the one-second test: with no audio, it says the phrase.
+**Generated images** (nothing paid is required: ask once what the person has and note it in the brand's `BRAND.md`; with nothing paid, the scenes are built in Remotion or Three.js with the style's look). If they have a ChatGPT plan, use it first, `python3 production/tools/image.py <folder> <name.png> "<description>" [--from <image>] [--vertical]` (Codex `$imagegen`, 0 credits, ~1 min; it uses the newest Codex there is: the CLI, the ChatGPT app or the VS Code extension). The states of one scene are made by editing the same image with `--from`, so the camera and the light don't change. Before sending anything of the creator (their face), tell them in one line. Higgsfield stays for video, with a quote. Every image passes the one-second test: with no audio, it says the phrase.
 
 What's named is shown with its real logo or image, which go in `brands/<brand>/reel/public/logos/` and come from `simple-icons` or `@lobehub/icons-static-svg` (the glass kit's `Logo` draws them). Higgsfield comes last, with a quote. With an approved identity, the person only gives their video and their opinions; Claude builds the full reel in that style. For each scene, find the real material that tells it: the `stock/`, the repo's data, real captures (Montage with Playwright, pages with headless Chrome). Only then build it.
 
 If the brand doesn't have an identity for this type of video yet, find it with the person scene by scene. Start with the hook and save what they approve in a new `STYLE.md`.
 
 - The brand's Remotion project (`brands/<brand>/reel/`), with the style's kit. Skills `remotion-best-practices`, `remotion-markup`, `remotion-create`, `remotion-render`. Design: the brand's (`DESIGN.md` in its repo).
-- After Effects via MCP for what does not look right in code: real lens flares ("Lens Flare" on a black layer in "add" mode, with brightness keyframes), blurred wipes, glows. Check it with `ae_render_frame` and render through the queue in H.264. If the MCP can't find After Effects (a newer version than the one it knows), save its path in `AE_MCP_EXE` (see "Before anything").
+- After Effects via MCP, only if the person has it (it's paid; if not, do it in Remotion or skip it), for what does not look right in code: real lens flares ("Lens Flare" on a black layer in "add" mode, with brightness keyframes), blurred wipes, glows. Check it with `ae_render_frame` and render through the queue in H.264. If the MCP can't find After Effects (a newer version than the one it knows), save its path in `AE_MCP_EXE` (see "Before anything").
 - **HyperFrames** (`hyperframes` plugin), as support:
   - about 450 ready-made blocks (`hyperframes-registry`: transitions, titles, kinetic type, charts, camera moves);
   - the motion rules (`motion-doctrine`, `cut-the-curve`: zoom-through, cut on the curve);

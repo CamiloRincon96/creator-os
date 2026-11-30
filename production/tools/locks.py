@@ -233,7 +233,7 @@ ALL = [("the piece's STATUS.md says this stage", status_says_stage)]
 # "-sheet" (effects-vN). The creative part (the script, the animation, the effects sheet) is the AI's work, with its skills.
 RUN = {
     3: [["cut.py", "{piece}"], ["hear_pieces.py", "{piece}"], ["gaze.py", "{piece}"]],
-    4: [["voice.py", "{piece}"]],
+    4: [["voice.py", "{piece}"], ["intonation.py", "{piece}"]],
     5: [["visual_script.py", "{piece}"]],
     6: [["blocks.py", "{piece}"]],
     9: [["effects.py", "mix", "{piece}", "{sheet}", "--name", "{name}"], ["effects.py", "review", "{piece}", "--name", "{name}"]],
