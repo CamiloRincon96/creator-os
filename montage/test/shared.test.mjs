@@ -93,3 +93,35 @@ test('lock: passes with everything in order and says what is missing when not', 
   assert.deepEqual(missing(readReview(REPORT('| sound hook | 9 | |', '- [ ] faces.py check · skipped: the creator said "post it as is"'))), []);
   assert.match(missing(readReview('# Review\n\n## What I saw\n\nI looked at everything.\n')).join(' '), /--stage N/);
 });
+
+test('lock: the checks in REVIEWER.md (done, not done and failing)', async () => {
+  const { missing, readReview } = await import('../shared/review.js');
+  const withChecks = (lines) =>
+    REPORT('| sound hook | 9 | |').replace('### Reviewer verdict', `### Reviewer checks\n\n${lines}\n\n### Reviewer verdict`);
+  assert.deepEqual(missing(readReview(withChecks('- [x] nothing floats · 42 s, detail-03'))), []);
+  assert.match(missing(readReview(withChecks('- [x] nothing floats · 42 s\n- [ ] the chin'))).join(' '), /didn't do 1 check/);
+  const failing = readReview(withChecks('- [!] the chin · 13.5 s the card covers the beard'));
+  assert.match(missing(failing).join(' '), /failing checks: the chin/);
+  assert.deepEqual(missing(failing, { showLow: true }), []);
+});
+
+test('lock: 2-round cap with "Fix", counted since the last thing the person saw', async () => {
+  const { missing, readReview, capPending, asksFix, rounds } = await import('../shared/review.js');
+  // two "Fix" after the version the person saw: cap; the earlier ones don't count, nor those from another stage
+  const reports = [
+    { stage: 7, fix: true, t: 1, shown: null },
+    { stage: 7, fix: true, t: 2, shown: 3 },
+    { stage: 7, fix: true, t: 4, shown: null },
+    { stage: 9, fix: true, t: 5, shown: null },
+    { stage: 7, fix: true, t: 6, shown: null },
+  ];
+  assert.equal(rounds(reports, 7), 2);
+  assert.equal(rounds(reports.slice(0, 3), 7), 1);
+  assert.equal(rounds(reports, 9), 1);
+  const low = readReview(REPORT('| sound hook | 6 | can\'t hear it |\n| the voice is clear | 9 | |').replace(/### Reviewer verdict\n+/, '### Reviewer verdict\n\n**Fix.** '));
+  assert.ok(asksFix(low));
+  assert.deepEqual(missing(low, { cap: true }), []);
+  assert.match(capPending(low), /sound hook \(6\)/);
+  // the cap doesn't skip the rest: without "What I saw" it still doesn't pass
+  assert.match(missing({ ...low, whatISaw: '' }, { cap: true }).join(' '), /What I saw/);
+});

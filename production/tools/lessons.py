@@ -6,8 +6,12 @@ Tastes are learned on their own: each rejection or correction from the creator, 
 lesson in the same turn; the automatic checks (guard.py) remind the AI and won't let the turn end without it.
 
     python3 production/tools/lessons.py add <stage|always|technical> "the lesson" [--said "their words"] [--from "<project> vN"]
+                                              [--reviewer "the check that would have caught it"]
     python3 production/tools/lessons.py pending    # versions with 1 to 3 stars in Montage that haven't left a lesson yet
     python3 production/tools/lessons.py blocks     # which block takes each stage
+
+With --reviewer, if the person found something the reviewer let through, a check is also left in production/REVIEWER.md,
+which the reel-reviewer agent has to tick on every version from then on (Nov 30, 2026).
 
 The lesson says what happened, in which piece and how it's avoided, in one line (like the rest). With --from, the line is
 tied to that Montage version and no longer shows up in "pending".
@@ -99,6 +103,37 @@ def add(stage, lesson, said=None, source=None):
     print(f"Lesson added to \"{block[1]}\" (line {last + 2}):\n{line}")
 
 
+REVIEWER = REPO / "production" / "REVIEWER.md"
+
+
+def add_check(stage, check, said=None, source=None):
+    """Adds a line at the end of "## Checks" in production/REVIEWER.md, without touching the others."""
+    if not REVIEWER.exists():
+        sys.exit("production/REVIEWER.md does not exist")
+    before = REVIEWER.read_text(encoding="utf-8")
+    k = key(stage)
+    mark = "all" if k in ("always", "technical") else str(k)
+    check = check.strip().rstrip(".") + "."
+    if check[:-1] in before:
+        print("The check was already in REVIEWER.md.")
+        return
+    origin = [x for x in (source and f"\"{source}\"", said and f"\"{said.strip()}\"") if x]
+    line = f"- [{mark}] {check}" + (f" ({', '.join(origin)}, {today()})" if origin else f" ({today()})")
+    lines = before.split("\n")
+    i = next((n for n, l in enumerate(lines) if l.strip().startswith("## Checks")), None)
+    if i is None:
+        sys.exit("REVIEWER.md has no \"## Checks\"")
+    end = next((n for n in range(i + 1, len(lines)) if lines[n].startswith("## ")), len(lines))
+    last = max((n for n in range(i + 1, end) if lines[n].strip()), default=i)
+    after = lines[:last + 1] + [line] + lines[last + 1:]
+    if [l for l in after if l != line] != lines:
+        sys.exit("Not written: the result didn't keep every check from before.")
+    tmp = REVIEWER.with_suffix(".md.tmp")
+    tmp.write_text("\n".join(after), encoding="utf-8")
+    os.replace(tmp, REVIEWER)
+    print(f"Check added to the reviewer (production/REVIEWER.md):\n{line}")
+
+
 def pending(show=True):
     """Versions the person gave 1 to 3 stars that have no tied lesson (--from)."""
     text = LESSONS.read_text(encoding="utf-8")
@@ -136,10 +171,12 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     command = args.pop(0)
     if command == "add":
-        said, source = option(args, "--said"), option(args, "--from")
+        said, source, reviewer = option(args, "--said"), option(args, "--from"), option(args, "--reviewer")
         if len(args) < 2:
             sys.exit(__doc__)
         add(args[0], args[1], said, source)
+        if reviewer:
+            add_check(args[0], reviewer, said, source)
     elif command == "pending":
         pending()
     elif command == "blocks":

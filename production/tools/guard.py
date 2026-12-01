@@ -173,7 +173,9 @@ def message(data, st):
     answer({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": (version + "\n" if version else "") +
             f"Automatic check: it looks like the person {kind}. Before this turn ends, leave the lesson in one line, with their "
             f"words: {system.PY} production/tools/lessons.py add <stage|always> \"what happened and how it's avoided (or what worked, "
-            f"with its numbers)\" --said \"their words\" [--from \"<project> vN\"]. If it's only about this piece, it goes in Montage's "
+            f"with its numbers)\" --said \"their words\" [--from \"<project> vN\"]. If it's something that could be seen or heard in a version "
+            f"that had already passed the reviewer, also add --reviewer \"the check that would have caught it\" (it goes in "
+            f"production/REVIEWER.md and the reviewer ticks it on every version from now on). If it's only about this piece, it goes in Montage's "
             f"context; if it's about the brand, in its BRAND.md or OWN-STYLE.md. If it wasn't that: {system.PY} production/tools/guard.py "
             f"no-lesson \"why\"."}})
 

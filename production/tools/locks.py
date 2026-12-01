@@ -285,13 +285,18 @@ def read_review(text):
             score = None
         axes.append({"axis": c.group(1), "score": score})
     scores = [a["score"] for a in axes if a["score"] is not None]
-    return {"what_i_saw": what_i_saw, "floor_unresolved": floor_unresolved, "stage": stage, "lock_pending": lock_pending,
+    chk = [l.strip() for l in (section_of(text, "Reviewer checks") or "").split("\n") if re.match(r"^- \[[ x!]\]", l.strip(), re.I)]
+    return {"checks_undone": [l[6:] for l in chk if l.startswith("- [ ]")],
+            "checks_failed": [l[6:] for l in chk if l.startswith("- [!]")],
+            "what_i_saw": what_i_saw, "floor_unresolved": floor_unresolved, "stage": stage, "lock_pending": lock_pending,
             "skipped": skipped, "axes": axes, "average": round(sum(scores) / len(scores), 1) if scores else None,
             "minimum": min(scores) if scores else None, "verdict": (section_of(text, "Reviewer verdict") or "").strip()}
 
 
-def missing(r, show_low=False):
-    """What keeps the version from being shown (empty = it passes), in the same words as Montage."""
+def missing(r, show_low=False, cap=False):
+    """What keeps the version from being shown (empty = it passes), in the same words as Montage. cap: it goes by the round
+    cap (rounds() >= ROUND_CAP) and, like --show-low, doesn't require the score or the failing checks."""
+    show_low = show_low or cap
     f = []
     if not r["what_i_saw"]:
         f.append("\"## What I saw\" isn't written (what you looked at, what you found and what you fixed)")
@@ -305,6 +310,10 @@ def missing(r, show_low=False):
     elif not show_low and r["minimum"] < MIN_SCORE:
         low = ", ".join(f"{a['axis']} ({a['score']:g})" for a in r["axes"] if a["score"] < MIN_SCORE)
         f.append(f"axes under {MIN_SCORE}: {low}")
+    if r.get("checks_undone"):
+        f.append(f"the reviewer didn't do {len(r['checks_undone'])} check(s) from production/REVIEWER.md: mark them [x] or [!] with their proof")
+    if r.get("checks_failed") and not show_low:
+        f.append("failing checks: " + " · ".join(c[:90] for c in r["checks_failed"]))
     if not r["verdict"]:
         f.append("the independent reviewer's verdict is missing")
     return f
@@ -419,17 +428,32 @@ def video_status(video):
             except SystemExit:
                 pass
     r = read_review(t)
-    return missing(r), r
+    # the person already saw it (it got there by the round cap or with --show-low): the low score is written down in Montage
+    return missing(r, cap=(rev.parent / SHOWN).exists()), r
+
+
+ROUND_CAP = 2
+SHOWN = "SHOWN"  # Montage leaves it next to the report when the version reaches the person (montage/cli.mjs publish)
+
+
+def asks_fix(r):
+    return r["verdict"].lstrip("*_ ").lower().startswith("fix")
 
 
 def rounds(P, N):
-    """How many stage-N versions the reviewer already sent back with "Fix" (the rule: after 2, talk to the person)."""
-    n = 0
+    """How many stage-N versions the reviewer sent back with "Fix" since the last one the person saw.
+    The cap (the creator, Nov 30, 2026: "set the cap at 2 rounds"): at the 2nd, the version is shown to them anyway in Montage
+    (--round-cap) with what's pending written in the note; no 3rd round is done without them. Same count as
+    rounds() in montage/shared/review.js."""
+    reports = []
     for rev in P.glob("output/*-review/REVIEW.md"):
         r = read_review(rev.read_text(encoding="utf-8"))
-        if r["stage"] and r["stage"]["n"] == N and r["verdict"].lstrip("*_ ").lower().startswith("fix"):
-            n += 1
-    return n
+        m = rev.parent / SHOWN
+        reports.append((r["stage"]["n"] if r["stage"] else None, asks_fix(r), rev.stat().st_mtime,
+                        m.stat().st_mtime if m.exists() else None))
+    of_stage = [i for i in reports if i[0] == N]
+    since = max([i[3] for i in of_stage if i[3]] or [0])
+    return sum(1 for i in of_stage if i[1] and i[2] > since)
 
 
 def check(video, N):
@@ -463,9 +487,35 @@ def section(video, N):
           "<!-- The reel-reviewer agent (.claude/agents/reel-reviewer.md) fills it with fresh eyes, not whoever made the version:",
           "     1 to 10 per axis, with its proof (the second, the image, the measure). With an axis under 8, Montage won't publish. -->",
           "| axis | score | proof |", "|---|---|---|"] + [f"| {x} | — | |" for x in s["axes"]]
+    chk = checks(N)
+    if chk:
+        L += ["", "### Reviewer checks", "",
+              "<!-- From production/REVIEWER.md: what the person saw and a reviewer didn't. The reviewer marks EVERY line on this video:",
+              "     [x] = checked and fine, with its proof (second and image) at the end of the line; [!] = checked and it fails.",
+              "     An unmarked line or one in [!] blocks publishing (unless the person decides to see it as is). -->"]
+        L += [f"- [ ] {c}" for c in chk]
     L += ["", "### Reviewer verdict", "",
           "<!-- \"Show\" or \"Fix\", and the 3 worst problems, each with its second and how it's fixed. -->", ""]
     return L
+
+
+REVIEWER = REPO / "production" / "REVIEWER.md"
+
+
+def checks(N):
+    """The checks in production/REVIEWER.md that apply to stage N (no brackets or "all" = always), without the ones
+    the person declared finished ("no longer applies")."""
+    if not REVIEWER.exists():
+        return []
+    out = []
+    for l in (section_of(REVIEWER.read_text(encoding="utf-8"), "Checks") or "").split("\n"):
+        m = re.match(r"^- (?:\[([^\]]*)\]\s*)?(.+)$", l.strip())
+        if not m or re.search(r"no longer applies", l, re.I):
+            continue
+        stages = (m.group(1) or "all").lower()
+        if "all" in stages or str(N) in re.findall(r"\d+", stages):
+            out.append(m.group(2).strip())
+    return out
 
 
 def refresh(video, N):

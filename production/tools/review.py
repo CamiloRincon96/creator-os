@@ -78,6 +78,10 @@ def warn(t, text):
 if au and abs(dur_v - dur_a) > 0.1:
     warn(None, f"the audio lasts {dur_a:.2f} s and the picture {dur_v:.2f} s: something is out of sync or ends early")
 
+# faces.py (something covering the face) runs in parallel while the rest is looked at (Nov 30, 2026: the review took 6 min)
+faces_proc = subprocess.Popen([sys.executable, str(HERE / "faces.py"), "check", str(video), "--every", "0.25"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
 # ── Black, frozen and cuts (ffmpeg) ───────────────────────────────────────────────────────────
 r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-an", "-vf",
                     "blackdetect=d=0.06:pix_th=0.08,freezedetect=n=0.002:d=0.7,select='gt(scene,0.1)',metadata=print:file=-",
@@ -95,10 +99,28 @@ cap = cv2.VideoCapture(str(video))
 TOTAL = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
 
+_memo, _pos = {}, [0]
+
+
 def frame(t):
-    cap.set(cv2.CAP_PROP_POS_FRAMES, max(0, min(TOTAL - 1, round(t * FPS))))
+    """The frame at second t. Keeps the ones already read and, if the request is a little further ahead, reads forward instead
+    of jumping (cap.set is slow: 0.17 s per jump). The exact same frame as before."""
+    n = max(0, min(TOTAL - 1, round(t * FPS)))
+    if n in _memo:
+        return _memo[n]
+    if not (0 <= n - _pos[0] <= 90):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, n)
+        _pos[0] = n
+    while _pos[0] < n:
+        cap.grab()
+        _pos[0] += 1
     ok, img = cap.read()
-    return img if ok else np.zeros((1920, 1080, 3), np.uint8)
+    _pos[0] += 1
+    img = img if ok else np.zeros((1920, 1080, 3), np.uint8)
+    if len(_memo) > 700:
+        _memo.clear()
+    _memo[n] = img
+    return img
 
 
 def thumb(img, w, label, color=(255, 255, 255)):
@@ -130,6 +152,59 @@ for i, t in enumerate(cuts, 1):
     before, after = frame(t - 1 / FPS), frame(t)
     pairs.append(np.hstack([thumb(before, 170, f"{i}: {t - 1 / FPS:.2f}"), thumb(after, 170, f"-> {t:.2f} s", (125, 227, 244))]))
 cut_sheets = sheets(pairs, 4, "cuts", 24) if pairs else []
+
+# the detail (Nov 30, 2026): the walkthrough is 230 px thumbnails, and there nobody saw that some blocks came out half
+# transparent (the creator saw it on the phone). Each scene is looked at 432 px wide: its middle and the moments when something
+# appears or changes inside it (the frame 0.2 s after the change, once it has settled).
+def _gray(t):
+    return cv2.resize(cv2.cvtColor(frame(t), cv2.COLOR_BGR2GRAY), (54, 96)).astype(np.float32)
+
+moments = []
+for a, b in zip([0.0] + cuts, cuts + [DUR]):
+    if b - a < 0.4:
+        continue
+    moments.append((a + b) / 2)
+    ts = list(np.arange(a + 0.15, b - 0.15, 0.25))
+    diffs = [float(np.abs(_gray(t1) - _gray(t0)).mean()) for t0, t1 in zip(ts, ts[1:])]
+    peaks = sorted(((d, ts[i + 1]) for i, d in enumerate(diffs) if d > 2.5), reverse=True)
+    chosen = []
+    for d, t in peaks:
+        if all(abs(t - e) > 0.7 for e in chosen + [(a + b) / 2]) and len(chosen) < 3:
+            chosen.append(t)
+    moments += [min(b - 0.05, t + 0.2) for t in chosen]
+moments = sorted(moments)[:48]
+detail = sheets([thumb(frame(t), 432, f"{t:.2f} s") for t in moments], 4, "detail", 8) if moments else []
+
+# what changed since the previous reviewed version of the same piece (if its video is still in output/ or in discarded/)
+previous, change = None, []
+try:
+    P_ = locks.piece_of(video)
+    if P_:
+        prior = [r_ for r_ in list(P_.glob("output/*-review/REVIEW.md")) + list(P_.glob("work/discarded/*-review/REVIEW.md"))
+                 if r_.parent != out_dir and "### Reviewer verdict" in r_.read_text(encoding="utf-8")]
+        prior = [r_ for r_ in prior if locks.read_review(r_.read_text(encoding="utf-8"))["verdict"]]
+        if prior:
+            previous = max(prior, key=lambda r_: r_.stat().st_mtime)
+            prev_vid = previous.parent.with_name(previous.parent.name[:-len("-review")] + video.suffix)
+            if prev_vid.exists():
+                cap2 = cv2.VideoCapture(str(prev_vid))
+                fps2 = cap2.get(cv2.CAP_PROP_FPS) or FPS
+                n2 = int(cap2.get(cv2.CAP_PROP_FRAME_COUNT))
+                prev = {}
+                for t in times:
+                    cap2.set(cv2.CAP_PROP_POS_FRAMES, min(n2 - 1, round(t * fps2)))
+                    ok, im = cap2.read()
+                    if ok:
+                        prev[t] = cv2.resize(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), (54, 96)).astype(np.float32)
+                cap2.release()
+                different = [t for t in times if t not in prev or float(np.abs(_gray(t) - prev[t]).mean()) > 3.0]
+                for t in different:
+                    if change and t - change[-1][1] <= EVERY + 0.01:
+                        change[-1][1] = t
+                    else:
+                        change.append([t, t])
+except Exception as e:  # the previous version helps, but never holds up the review
+    warn(None, f"couldn't compare with the previous version: {e}")
 
 # the face up close: is the person looking at the camera?
 face_cv = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
@@ -188,8 +263,8 @@ if take_faces:
     color_sheets = sheets(take_faces, 8, "colors", 32)
 
 # something covering the face (faces.py)
-r = subprocess.run([sys.executable, str(HERE / "faces.py"), "check", str(video), "--every", "0.25"], capture_output=True, text=True)
-for m in re.finditer(r"WARNING ([\d.]+)–([\d.]+) s: (.+)", r.stdout):
+faces_out, _ = faces_proc.communicate()
+for m in re.finditer(r"WARNING ([\d.]+)–([\d.]+) s: (.+)", faces_out or ""):
     warn(float(m.group(1)), f"{m.group(3)} ({m.group(1)} to {m.group(2)} s)")
 faces_sheet = video.with_suffix("").as_posix() + "-faces.jpg"
 if os.path.exists(faces_sheet):
@@ -245,7 +320,7 @@ if au:
     wav.unlink()
 
 # ── Report ────────────────────────────────────────────────────────────────────────────────────
-images = walkthrough + cut_sheets + eye_sheets + color_sheets + ([out_dir / "faces.jpg"] if (out_dir / "faces.jpg").exists() else [])
+images = walkthrough + detail + cut_sheets + eye_sheets + color_sheets + ([out_dir / "faces.jpg"] if (out_dir / "faces.jpg").exists() else [])
 L = [f"# Review of {video.name}", "",
      f"Made by `review.py` on {datetime.datetime.now():%Y-%m-%d %H:%M}. What is measured below is the floor: the real review "
      "is looking at every image and writing \"What I saw\".", "",
@@ -274,7 +349,22 @@ if au:
         L.append(f"- `{since:5.2f}` {' '.join(line)}")
     if compared:
         L.append(f"\nAgainst the expected text: {compared[0] * 100:.0f} % the same." + (" Changes: " + "; ".join(compared[1][:12]) if compared[1] else ""))
-L += ["", "## What to look at, all of it and in order", ""] + [f"- {p}" for p in images]
+L += ["", "## What to look at, all of it and in order", "",
+      "<!-- walkthrough: the whole video in thumbnails. detail: each scene at scene size (its middle and when something appears):",
+      "     there you see what thumbnails hide (transparencies, something floating, small text, something next to the face). -->"]
+L += [f"- {p}" for p in images]
+if previous is not None:
+    before_r = locks.read_review(previous.read_text(encoding="utf-8"))
+    prev_name = previous.parent.name[:-len("-review")]
+    L += ["", f"## What the reviewer flagged in {prev_name}", "",
+          "<!-- Each problem below is checked as fixed IN THIS video, with its second and its crop, in \"What I saw\". One that",
+          "     stays the same is a repeat: the reviewer scores it as such. -->", ""]
+    L += [("> " + l) if l.strip() else ">" for l in before_r["verdict"].split("\n")]
+    if change:
+        L += ["", f"What changed in the picture since {prev_name} (frames every {EVERY:g} s): " +
+              ", ".join(f"{a:.1f}–{b + EVERY:.1f} s" for a, b in change) + ". The rest stayed the same: no new problems should show up there."]
+    elif (previous.parent.with_name(prev_name + video.suffix)).exists():
+        L += ["", f"The picture didn't change since {prev_name}."]
 L += ["", "## Checklist by eye", "",
       "- [ ] Coherence: each scene makes sense with what is said at that moment, and the video is understood start to end.",
       "- [ ] No cut swallows a word or leaves a dead pause; nothing repeats by mistake.",
@@ -284,6 +374,8 @@ L += ["", "## Checklist by eye", "",
       "- [ ] The color is even from take to take (colors): the skin with the same brightness and the same warmth.",
       "- [ ] The start hooks from frame 0 and the end closes cleanly.",
       "- [ ] What the person asked for in their notes is done, and nothing that was already right got broken.",
+      ] + (["- [ ] Every problem the reviewer flagged in the previous version is fixed here, checked with its second and its crop."]
+           if previous is not None else []) + [
       "", "## Visual floor", "",
       "<!-- production/REELS-QUALITY.md. Tick each line [x] after looking at it, or write \"n/a\" and why (e.g. a voice",
       "     cut with no animation). Montage won't publish an AI's video while a line here is unresolved. -->",
@@ -298,7 +390,9 @@ L += ["", "## Checklist by eye", "",
       ] + (locks.section(video, STAGE) if STAGE else []) + [
       "", "## What I saw", "",
       "<!-- The AI writes here, after looking at ALL the images: what it reviewed, what it found and what it fixed (or why",
-      "     something stays as it is). Montage won't publish an AI's video while this section is empty. -->", ""]
+      "     something stays as it is). Montage won't publish an AI's video while this section is empty.",
+      "     Every claim made here (\"it sits under the chin\", \"it can be read\", \"it doesn't float\") is measured or seen in a crop at",
+      "     real size, with its second: the reviewer checks every claim and a false one counts as an error (Nov 30, 2026). -->", ""]
 (out_dir / "REVIEW.md").write_text("\n".join(L))
 
 print(f"Review: {out_dir / 'REVIEW.md'}")

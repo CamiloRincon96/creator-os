@@ -103,18 +103,44 @@ def bands(x, sr):
 _model = None
 
 
+def _transcripts_cache():
+    import system
+    return system.cache_dir("creator-os", "transcripts")
+
+
 def transcribe(x, sr, language=LANGUAGE, hint=None):
-    """Words with timings. No script sentences in the initial prompt: the model skips what it has already "read"."""
+    """Words with timings. No script sentences in the initial prompt: the model skips what it has already "read".
+    Same audio (sample by sample), same language and same hint = same transcription: it is kept in the cache and the model
+    does not run again (3 min for every 90 s of voice). Born on Nov 30, 2026: every review transcribed the same voice again
+    (the creator: "do reviews always have to take this long?"). The result is identical: the model runs at temperature 0."""
     global _model
-    from faster_whisper import WhisperModel
+    import hashlib
     from scipy.signal import resample_poly
+    x16 = resample_poly(x, 16000, sr).astype(np.float32) if sr != 16000 else x.astype(np.float32)
+    key = hashlib.sha1(x16.tobytes() + f"|large-v3|{language}|{hint or ''}".encode()).hexdigest()
+    cache = _transcripts_cache() / f"{key}.json"
+    if cache.exists():
+        try:
+            return json.loads(cache.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+    from faster_whisper import WhisperModel
     if _model is None:
         _model = WhisperModel("large-v3", device="cpu", compute_type="int8", download_root=MODELS)
-    x16 = resample_poly(x, 16000, sr).astype(np.float32) if sr != 16000 else x.astype(np.float32)
     segs, _ = _model.transcribe(x16, language=language, word_timestamps=True, beam_size=5, vad_filter=False,
                                 condition_on_previous_text=False, temperature=0, initial_prompt=hint)
-    return [{"t": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3), "prob": round(w.probability, 3)}
-            for s in segs for w in s.words]
+    out = [{"t": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3), "prob": round(w.probability, 3)}
+           for s in segs for w in s.words]
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache.with_suffix(".tmp")
+        tmp.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, cache)
+        for old in sorted(cache.parent.glob("*.json"), key=lambda f: f.stat().st_mtime)[:-400]:
+            old.unlink()
+    except OSError:
+        pass
+    return out
 
 
 def normalize(text):

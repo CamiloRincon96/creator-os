@@ -41,11 +41,24 @@ def frames(video, every, until=None):
     cap.release()
 
 
+EYES = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_eye.xml")
+
+
+def has_eyes(img, face):
+    """A real face has eyes, even if a graphic covers its mouth. A letter or a number does not."""
+    x, y, w, h = face
+    z = cv2.cvtColor(img[y:y + int(h * 0.6), x:x + w], cv2.COLOR_BGR2GRAY)
+    z = cv2.resize(z, (200, max(1, int(200 * z.shape[0] / max(1, z.shape[1])))))
+    return len(EYES.detectMultiScale(z, 1.1, 3, minSize=(15, 15))) > 0
+
+
 def faces_in(img):
     small = cv2.resize(img, (img.shape[1] // 2, img.shape[0] // 2))
     gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
     faces = CASCADE.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=6, minSize=(70, 70))
-    return [(x * 2, y * 2, w * 2, h * 2) for x, y, w, h in faces]
+    # no eyes means no face: the detector took a mint "6" from a counter for a face (a reel's v21, at 39.2 s);
+    # filtering by skin tone does not work (outdoors, under sky light, skin comes out almost unsaturated)
+    return [f for f in ((x * 2, y * 2, w * 2, h * 2) for x, y, w, h in faces) if has_eyes(img, f)]
 
 
 def covered(img, face):

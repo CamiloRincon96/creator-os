@@ -279,6 +279,9 @@ def show(P):
 def next_step(P, e, v, lacking, r):
     N = r["stage"]["n"] if r.get("stage") else e["current"]
     report = rel(locks.report_of(v))
+    if not lacking and (locks.report_of(v).parent / locks.SHOWN).exists():
+        return (f"The person already saw it in Montage (reviewer: average {r['average']:g}, minimum {r['minimum']:g}). What's next: their answer;\n"
+                f"  with their notes, a new round (rounds count from here); with their yes: {system.PY} production/tools/stage.py {rel(P)} approve {N} \"what they said\"")
     if not lacking:
         return (f"It passes (reviewer: average {r['average']:g}, minimum {r['minimum']:g}). What's next:\n"
                 f"  1. node montage/cli.mjs publish {e['project']} {rel(v)} --note \"Stage {N} · …\" --origin \"…\"\n"
@@ -293,11 +296,17 @@ def next_step(P, e, v, lacking, r):
         steps.append(f"  → launch the reel-reviewer agent with only: the report {report}, stage {N} and the project {e['project']}. Not your conclusions.")
     if any("axes under" in x for x in lacking):
         n = locks.rounds(P, N)
-        if n >= 2:
-            steps.append(f"  → {n} rounds of \"Fix\" already at stage {N}: don't do another one blind. Tell the person what's going on, with the "
-                         f"reviewer's notes, and decide together (only they can decide to see it as is: --show-low \"what they said\").")
+        if n >= locks.ROUND_CAP and not locks.missing(r, cap=True):
+            steps.append(f"  → {n} rounds of \"Fix\" at stage {N} since the last thing the person saw: cap (Nov 30, 2026). "
+                         f"Don't do another one: show it to them as is, with what's pending in the note:\n"
+                         f"     node montage/cli.mjs publish {e['project']} {rel(v)} --round-cap --note \"Stage {N} · …\" --origin \"…\"\n"
+                         f"     and to the person: the link, what's still pending according to the reviewer (in words, one line per problem) and "
+                         f"whether we fix it or it stays as is.")
+        elif n >= locks.ROUND_CAP:
+            steps.append(f"  → {n} rounds of \"Fix\": cap. Complete what's missing above (not the score) and publish with --round-cap.")
         else:
-            steps.append(f"  → fix what the verdict says and close the new version ({n} round(s) of \"Fix\" so far; at 2, you talk to the person).")
+            steps.append(f"  → fix EVERYTHING the verdict says in a single render and close the new version (round {n} of {locks.ROUND_CAP}; "
+                         f"at round {locks.ROUND_CAP} it's shown to the person with what's pending noted).")
     return "\n".join(steps)
 
 

@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { missing, MIN_SCORE, readReview } from './shared/review.js';
+import { asksFix, capPending, missing, MIN_SCORE, readReview, ROUND_CAP, rounds, SHOWN } from './shared/review.js';
 import { parseTime, readableTime } from './shared/time.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -268,6 +268,20 @@ const STEPS = (ids) => `
 
 // ---------------------------------------------------------------- commands
 
+/** The review reports in an output/ folder, to count the rounds toward the cap (shared/review.js). */
+function reportsIn(output) {
+  const out = [];
+  for (const d of fs.readdirSync(output, { withFileTypes: true })) {
+    if (!d.isDirectory() || !d.name.endsWith('-review')) continue;
+    const f = path.join(output, d.name, 'REVIEW.md');
+    if (!fs.existsSync(f)) continue;
+    const r = readReview(fs.readFileSync(f, 'utf8'));
+    const m = path.join(output, d.name, SHOWN);
+    out.push({ stage: r.stage?.n ?? null, fix: asksFix(r), t: fs.statSync(f).mtimeMs, shown: fs.existsSync(m) ? fs.statSync(m).mtimeMs : null });
+  }
+  return out;
+}
+
 const COMMANDS = {
   async help() {
     console.log(`Montage — CLI to work with the editor (${BASE_URL})
@@ -284,6 +298,8 @@ const COMMANDS = {
       the "Visual floor" resolved, its stage's lock and the independent reviewer's score (the reel-reviewer agent),
       every axis at 8 or more. --dry-run only says whether it passes. Only with what the person said:
       --show-low "…" publishes it even with an axis under 8; --skip-review "…" skips it all. It stays in the note.
+      --round-cap: on the 2nd round in a row with "Fix" in the stage (since the last thing the person saw), it
+      publishes it anyway with what's pending written in the note (the creator's rule, Nov 30, 2026). The rest is still required.
   ratings <project>                       each version's reviewer score next to the person's stars
   pending [--project id] [--all]          notes sent by the creator (with capture paths)
   note <project> <n>                      detail of one note
@@ -415,6 +431,7 @@ Timeline (video editor): montage/projects/<id>/timeline.json. Times in seconds, 
     if (!byAI) note = `${note}${note ? ' · ' : ''}(made by ${op.author}: ${op['their-words']})`;
     let stage = null;
     let rating = null;
+    const shownReports = [];
     if (byAI && op['skip-review']) note = `${note}${note ? ' · ' : ''}(published without review, the person decided: ${op['skip-review']})`;
     if (byAI && !op['skip-review']) {
       for (const r of paths.filter((x) => /\.(mp4|mov|m4v|webm)$/i.test(x))) {
@@ -423,10 +440,19 @@ Timeline (video editor): montage/projects/<id>/timeline.json. Times in seconds, 
         if (!fs.existsSync(report) || fs.statSync(report).mtimeMs < fs.statSync(r).mtimeMs)
           fail(`${path.basename(r)} hasn't been reviewed (or it changed after the review).\n  1. ${run}\n  2. Look at every image it leaves and write "## What I saw".\n  3. Run the reel-reviewer agent on the report: it scores each axis and gives its verdict.`);
         const rev = readReview(fs.readFileSync(report, 'utf8'));
-        const f = missing(rev, { showLow: Boolean(op['show-low']) });
+        let cap = false;
+        if (op['round-cap']) {
+          const n = rev.stage ? rounds(reportsIn(path.dirname(r)), rev.stage.n) : 0;
+          if (!asksFix(rev) || n < ROUND_CAP)
+            fail(`--round-cap is for round ${ROUND_CAP} with "Fix" in the stage; ${n} so far since the last thing the person saw. Fix everything the reviewer flagged in a single render and review again.`);
+          cap = true;
+        }
+        const f = missing(rev, { showLow: Boolean(op['show-low']), cap });
         if (f.length) fail(`It doesn't pass the quality lock (${path.basename(r)}):\n${f.map((x) => `  - ${x}`).join('\n')}\n  Report: ${report}`);
         stage = rev.stage.n;
         rating = { reviewer: { axes: rev.axes, average: rev.average, minimum: rev.minimum, verdict: rev.verdict.slice(0, 600), skipped: rev.skipped } };
+        if (cap) note = `${note}${note ? ' · ' : ''}(${ROUND_CAP}-round reviewer cap; still pending: ${capPending(rev) || 'what its verdict says'})`;
+        shownReports.push(report);
         if (op['show-low'] && rev.minimum < MIN_SCORE) note = `${note}${note ? ' · ' : ''}(with axes under ${MIN_SCORE}, the person decided: ${op['show-low']})`;
         if (rev.skipped.length) note = `${note}${note ? ' · ' : ''}(skipped: ${rev.skipped.join('; ')})`;
         console.log(`It passes the lock: stage ${stage} · reviewer ${rev.average}/10 (minimum ${rev.minimum})`);
@@ -453,6 +479,8 @@ Timeline (video editor): montage/projects/<id>/timeline.json. Times in seconds, 
       stage,
       rating,
     });
+    // rounds toward the cap are counted from here: the person has seen this version
+    for (const i of shownReports) fs.writeFileSync(path.join(path.dirname(i), SHOWN), `${new Date().toISOString()} ${project} ${v.id}\n`);
     console.log(`Published ${v.id} in ${project} (${v.files.length} file${v.files.length === 1 ? '' : 's'}, cloned with no extra space).`);
     if (v.resolves.length) console.log(`Notes marked as resolved in ${v.id}: ${v.resolves.map((n) => '#' + n).join(', ')}`);
     console.log(`View: ${BASE_URL}/#/p/${project}`);

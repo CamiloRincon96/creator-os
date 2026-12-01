@@ -27,6 +27,7 @@ Everything has one place. No folders are created outside this map: a new brand c
 │   ├── REELS-WORKFLOW.md       the stages, from the idea to the post
 │   ├── REELS-QUALITY.md        the quality floor of every reel: floor, knobs, method, recipes and traps
 │   ├── LESSONS.md              what has already gone wrong and how to avoid it
+│   ├── REVIEWER.md             what the reviewer checks in each version (it grows with what the person saw and it didn't)
 │   ├── GUIDING.md              how to guide the person: every moment, every question, what each thing costs
 │   ├── INSTAGRAM.md            connecting Instagram through the API, giving access, the metrics watcher
 │   ├── FACEBOOK.md             connecting the Facebook Page (Reels)
