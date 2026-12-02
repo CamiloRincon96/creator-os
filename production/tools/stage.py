@@ -344,6 +344,10 @@ def close(P, video, N=None):
     r = subprocess.run([sys.executable, str(HERE / "review.py"), str(video), "--stage", str(N), *review_options(P, N)])
     if r.returncode:
         sys.exit("review.py didn't finish: fix it and close again.")
+    import prune  # strict rule (the creator, Dec 2, 2026): of each kind of version only the 2 newest stay
+    n, b = prune.prune(P, yes=True, quiet=True)
+    if n:
+        print(f"Pruning: deleted {n} files of old versions ({b / 1e6:.0f} MB); of each version the 2 newest stay.")
     report = rel(locks.report_of(video))
     if locks.inherited_picture(video):
         return  # sound video: it inherits its picture's review; it isn't looked at again and no other reviewer is launched

@@ -262,7 +262,19 @@ def problems(st):
     return out
 
 
+def prune_pieces(st):
+    """Strict rule (the creator, Dec 2, 2026): in the pieces the session touched, of each kind of version the 2 newest stay."""
+    try:
+        import prune
+        for r in st["pieces"]:
+            if (REPO / r / "STATUS.md").exists():
+                prune.prune(REPO / r, yes=True, quiet=True, with_montage=False)  # Montage: in stage.py close
+    except Exception:  # noqa: BLE001 — the check never breaks the session
+        pass
+
+
 def end(data, st):
+    prune_pieces(st)
     found = problems(st)
     if not found:
         return
