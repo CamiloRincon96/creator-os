@@ -17,6 +17,7 @@ The path of a `REVIEW.md` (left by `production/tools/review.py <video> --stage N
 2. **All the images** listed in "What to look at", with Read, one by one. Without looking at all of them you don't score.
    - The **walkthrough** (thumbnails every 0.5 s) is for the pace and what's understood in one go.
    - The **detail** sheets (each scene at 432 px and each moment something appears) are for looking up close: transparencies, something floating, small text, something next to the face. In the walkthrough that can't be seen: some half-transparent blocks got through three reviews that way (Nov 30, 2026).
+   - The **close-ups** (`closeup-NN.jpg`, at full size): every instant something arrives, touches or stops, the one with the most movement and the end of each shot. That's where you see an object showing a face that wouldn't be visible, something leaving its surface or a bitten cutout (Dec 8, 2026).
    - The cuts, the eyes and the colors.
    - If you need a full-size frame to judge something, pull it yourself with `ffmpeg -ss <s> -i <video> -frames:v 1 <your temp folder>/x.png` and crop it.
 3. The rules: `production/REELS-QUALITY.md` (the floor and the traps), `production/LESSONS.md` (the "Always" block and the stage's block), and depending on the stage:

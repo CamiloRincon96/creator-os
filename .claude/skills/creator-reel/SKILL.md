@@ -21,7 +21,7 @@ The why and the overview are in `production/REELS-WORKFLOW.md`. This is the proc
 6. The brand's rules (`brands/<brand>/BRAND.md`) rule over the style.
 7. **Before showing each stage, go over its block in `production/LESSONS.md`**: it is what has already gone wrong and how to avoid it. If a new lesson comes up, it goes there.
 8. **Every result is reviewed in full before it is shown, no exceptions.** After every cut, render, version or resolved note:
-   - run `python3 production/tools/review.py <video> --stage N --cut <piece>` (or `--script <piece>/visual-script.json`, `--text "…"`);
+   - run `python3 production/tools/review.py <video> --stage N --cut <piece>` (or `--script <piece>/visual-script.json`, `--text "…"`); it compares only with the previous version of the same video, and the close-ups that stayed identical (measured frame by frame) inherit their review;
    - look at all its images: the walkthrough, the cuts and the eyes;
    - read what is heard and the warnings;
    - write "## What I saw" in its `REVIEW.md`.
@@ -100,6 +100,10 @@ Each version closes like this:
 
 1. **`python3 production/tools/stage.py <piece> close <video>`** (underneath, `review.py <video> --stage N --script <piece>/visual-script.json`). `N` is the stage the version closes, and the video goes straight in `output/`. It adds the stage's **lock** to the report (`locks.py`): the tools and skills that should have run, checked against what they leave in the piece. `python3 production/tools/locks.py` lists what each stage requires.
 2. **Look at all the images** (the walkthrough for the pace; the **detail** sheets, each scene at scene size, for what can't be seen in a thumbnail) and write "What I saw"; the "Visual floor", resolved. Every claim in "What I saw" is measured in a crop with its second: the reviewer checks it and a false one counts as an error. If the report has "What the reviewer flagged in <previous version>", check each problem fixed here.
+   - **The close-ups** (`closeup-NN.jpg`) count the most in an animation. At full size, every instant something arrives, touches or stops, the one with the most movement and the end of each shot.
+   - Open each one, ask the questions in REELS-QUALITY §6 ("How it's reviewed") and tick it [x] under "## Close-ups" with what was seen. Montage won't publish with one left unticked.
+   - The walkthrough thumbnails aren't enough: on Dec 8, 2026 they hid a stamp showing its underside and a card outside the belt, which the creator saw paused.
+   - `review.py` compares only with the previous version of the same video: the close-ups that stayed identical (measured frame by frame) arrive ticked with what was seen last time, and "## Frame by frame" says where to look.
 3. **If the lock has a line in `[ ]`**, run the missing tool and go back to step 1. Don't tick it by hand.
 4. **The independent reviewer:** launch the `reel-reviewer` agent (Agent tool) with **only** the path of the `REVIEW.md`, the stage and the Montage project. Never tell it your conclusions: it has to look with fresh eyes. It scores each axis of the stage from 1 to 10, with its proof, marks **every** check in `production/REVIEWER.md` (`[x]` or `[!]`) and writes the verdict with the 3 worst problems. If its verdict has "New check for REVIEWER.md", add it in the same turn with `lessons.py add <stage> "…" --reviewer "…"`.
    **The reviewer learns (Nov 30, 2026):** when the person finds something the reviewer let through, besides the lesson add `--reviewer "the check that would have caught it"`. From then on the reviewer marks it in every version, and Montage won't publish with one undone or failed.
@@ -114,7 +118,8 @@ Each version closes like this:
 **Strict, but never a dead end.** The person can decide to go on even if something is missing. Only them, and with their own words, which get written down:
 - `--show-low "<what they said>"` publishes even with an axis under 8;
 - on the lock line, `skipped: <name> said "…"`;
-- `--skip-review "<what they said>"` skips all of it.
+- `--no-reviewer "<what they said>"` (with `guard.py no-reviewer <video> "…"`): for the working versions the person asked for without the reviewer. It skips only the agent and the stage; "What I saw", the close-ups and the visual floor still go;
+- `--skip-review "<what they said>"` skips all of it. It's only for when the person asks to see something with no review at all, never for "without the reviewer".
 Claude never uses these ways out on its own, not even in a hurry. The only way out Claude uses by itself is `--round-cap`, because the person set it as a rule, and Montage only accepts it in the 2nd round.
 
 ## Montage
@@ -334,6 +339,14 @@ If the brand doesn't have an identity for this type of video yet, find it with t
   - check there before building an effect from scratch.
 
   A HyperFrames block is rendered separately and goes into Remotion as video. The piece stays in Remotion.
+- **An approved image is animated without changing it** (the creator, Dec 8, 2026: "it's what I want"). The guide and the efficient order are in `REELS-QUALITY.md` §6:
+  - first, one sentence on what happens in the scene and why;
+  - what leaves is erased with `states.py remove`, from a single image without it; what moves or appears comes from `states.py mold`; what turns, from `states.py rotate`;
+  - **before animating, the motion card** (`production/templates/motion-card.md` copied to `<piece>/work/motion-card-<scene>.md`) with measurements from `states.py grid`, and `states.py check … --out <piece>/work/check-<scene>.png` (the pieces put together against the approved image: holes, bites, edges, stray glows). The stage 7 lock requires them;
+  - animate with the recipes in `brands/<brand>/reel/src/styles/animate.tsx` (`rest`, `path`, `opening`, `lightUp`, `arrive`; if the brand doesn't have them, copy them from `brands/example/reel/src/styles/animate.tsx`);
+  - a fix is tested with stray frames (`node production/tools/frames.mjs <reel> <Composition> --at …`), and the full video is rendered at the end;
+  - effects are subtle, and new poses are never chained;
+  - each state is reviewed up close against the approved image.
 - **Own footage** (`library/`): `library.py search "<what>" --vertical` before animating something that could be a real shot.
 - **Motion blur:** whatever enters or leaves fast gets `CameraMotionBlur` (`@remotion/motion-blur`) or a blurred wipe. Nothing pops in without intent, and every big move gets its sound.
 - The style comes from `brands/<brand>/OWN-STYLE.md` (what worked, according to `/creator-pulse`) and from `BRAND.md`.

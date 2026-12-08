@@ -4,5 +4,5 @@ faster-whisper>=1.2,<2
 soundfile>=0.13
 numpy>=2.0
 scipy>=1.13
+pyloudnorm>=0.1  # loudness in LUFS (common.loudness: prepare, voice, listen, review)
 opencv-python-headless<5  # (5 removed CascadeClassifier) face detection: covered-face check and cover (faces.py)
-pyloudnorm  # loudness in LUFS (common.py)

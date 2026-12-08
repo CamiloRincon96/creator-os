@@ -29,6 +29,9 @@ export function section(text, title) {
 
 export function readReview(text) {
   const whatISaw = (section(text, 'What I saw') || '').trim();
+  // Close-ups (Dec 8, 2026): each one ticked [x] and with what was seen after the last "·"
+  const closeups = (section(text, 'Close-ups') || '').split('\n').map((l) => l.trim()).filter((l) => /^- \[[ x]\]/i.test(l));
+  const closeupsPending = closeups.filter((l) => /^- \[ \]/.test(l) || !/\.jpg\s*·\s*\S/.test(l));
   const floorUnresolved = (section(text, 'Visual floor') || '').split('\n').map((l) => l.trim()).filter((l) => /^- \[ \]/.test(l) && !/\bn\/a\b|not applicable/i.test(l));
   const m = text.match(/^## Stage (\d+)\s*·?\s*(.*)$/m);
   const stage = m ? { n: Number(m[1]), name: m[2].trim() } : null;
@@ -50,6 +53,7 @@ export function readReview(text) {
     checksUndone: checks.filter((l) => l.startsWith('- [ ]')).map((l) => l.slice(6)),
     checksFailed: checks.filter((l) => l.startsWith('- [!]')).map((l) => l.slice(6)),
     whatISaw,
+    closeupsPending,
     floorUnresolved,
     stage,
     lockPending,
@@ -86,12 +90,16 @@ export function capPending(r) {
 /**
  * What keeps the version from being published (empty = it passes). showLow: the person decided to see it with an axis under 8;
  * cap: ROUND_CAP rounds with "Fix" have gone by and this one is shown with what's pending written down (same scope).
+ * noReviewer: the person decided this working version doesn't go through the independent reviewer (the creator, Dec 8, 2026).
+ * It skips the stage, the score and the verdict; NEVER "What I saw", the close-ups or the visual floor.
  */
-export function missing(r, { showLow = false, cap = false } = {}) {
+export function missing(r, { showLow = false, cap = false, noReviewer = false } = {}) {
   showLow = showLow || cap;
   const f = [];
   if (!r.whatISaw) f.push('"## What I saw" isn\'t written (what you looked at, what you found and what you fixed)');
+  if (r.closeupsPending?.length) f.push(`${r.closeupsPending.length} close-up(s) in "## Close-ups" not looked at: open each closeup-NN.jpg at full size, tick it [x] and write what you saw after the last "·"`);
   if (r.floorUnresolved.length) f.push(`${r.floorUnresolved.length} unresolved "## Visual floor" line(s) (tick them [x] after looking, or "n/a" and why)`);
+  if (noReviewer) return f;
   if (!r.stage) {
     f.push('the stage is missing: run review.py again with --stage N (the /creator-reel stage this version closes)');
     return f;

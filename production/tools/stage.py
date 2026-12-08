@@ -283,7 +283,9 @@ def next_step(P, e, v, lacking, r):
         return (f"The person already saw it in Montage (reviewer: average {r['average']:g}, minimum {r['minimum']:g}). What's next: their answer;\n"
                 f"  with their notes, a new round (rounds count from here); with their yes: {system.PY} production/tools/stage.py {rel(P)} approve {N} \"what they said\"")
     if not lacking:
-        return (f"It passes (reviewer: average {r['average']:g}, minimum {r['minimum']:g}). What's next:\n"
+        note = (f"reviewer: average {r['average']:g}, minimum {r['minimum']:g}" if r.get("average") is not None
+                else "work version without an independent reviewer: publish it with --no-reviewer \"what the person said\"")
+        return (f"It passes ({note}). What's next:\n"
                 f"  1. node montage/cli.mjs publish {e['project']} {rel(v)} --note \"Stage {N} · …\" --origin \"…\"\n"
                 f"  2. to the person: the video's link ([{v.name}]({rel(v)})), the reviewer's score in one line and \"give it your stars in Montage\";\n"
                 f"  3. with their yes, in their words: {system.PY} production/tools/stage.py {rel(P)} approve {N} \"what they said\"")

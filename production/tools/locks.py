@@ -184,6 +184,33 @@ def style_rules(P, video, N):
         return False, (f"{len(rules) - checked} of {len(rules)} rules of {_rel(sty)} are missing: copy its «Checklist» into "
                        f"{_rel(rep)} under «## Style rules» and check [x] each one only after verifying it in the video")
     return True, f"{checked} rules of {s} verified in {_rel(rep)}"
+def animates_approved_image(P):
+    """Does the piece animate approved images (states.py)? Its cutouts live in image/states*/ or image/empty/."""
+    return any((P / "image").glob("states*")) or (P / "image" / "empty").exists()
+
+
+def motion_cards(P, video, N):
+    """Stage 7, the efficient order (REELS-QUALITY §6, Dec 8, 2026: "make this repo always use those ways of optimizing"):
+    every animated scene gets its measured card before it's animated."""
+    if not animates_approved_image(P):
+        return True, "n/a: the piece doesn't animate an approved image"
+    cards = sorted((P / "work").glob("motion-card-*.md"))
+    filled = [f for f in cards if not re.search(r"^\*\*What happens and why \(one sentence\):\*\*\s*…\s*$", f.read_text(encoding="utf-8"), re.M)]
+    if not filled:
+        return False, (f"there are no filled motion cards in {_rel(P / 'work')}/motion-card-<scene>.md: copy "
+                       "production/templates/motion-card.md and fill it with measures from states.py grid before animating")
+    return True, f"{len(filled)} card(s): " + ", ".join(f.stem[12:] for f in filled)
+
+
+def pieces_checked(P, video, N):
+    """Stage 7: the assembled pieces against the approved image (states.py check) before animating."""
+    if not animates_approved_image(P):
+        return True, "n/a: the piece doesn't animate an approved image"
+    sheets = sorted((P / "work").glob("check-*.png"))
+    if not sheets:
+        return False, (f"there are no checks in {_rel(P / 'work')}/: states.py check <approved> --base <behind> --layer … "
+                       f"--out {_rel(P / 'work')}/check-<scene>.png")
+    return True, f"{len(sheets)} check(s): " + ", ".join(h.stem[6:] for h in sheets)
 
 
 # ---------------------------------------------------------------- the stages
@@ -202,8 +229,11 @@ STAGES = {
     6: {"name": "Base image", "skills": ["blocks.py", "match_color.py", "gaze.py"],
         "lock": [],
         "axes": ["even color from take to take", "skin and framing", "nothing they don't want to show (the house)"]},
-    7: {"name": "Animation", "skills": ["Remotion or HyperFrames", "the brand's style (production/styles/)", "REELS-QUALITY.md", "review.py"],
-        "lock": [("every mandatory rule of the piece's style, verified in the video («## Style rules»)", style_rules)],
+    7: {"name": "Animation", "skills": ["Remotion or HyperFrames", "the brand's style (production/styles/)", "REELS-QUALITY.md", "review.py",
+                                         "states.py (grid, check, rest)", "recipes src/styles/animate.tsx", "frames.mjs"],
+        "lock": [("every mandatory rule of the piece's style, verified in the video («## Style rules»)", style_rules),
+                 ("the motion card of every animated scene, measured before animating", motion_cards),
+                 ("states.py check: the assembled pieces against the approved image", pieces_checked)],
         "axes": ["hook (0 to 3 s)", "constant stimulus (something every 0.5 to 1 s)", "it's understood without knowing the tool", "visual before text, and the text can be read",
                  "one world: the identity from start to end", "the person: looks at the lens and nothing covers their face",
                  "the style's mandatory rules (production/styles/<module>/STYLE.md), one by one"]},
@@ -266,6 +296,9 @@ def section_of(text, title):
 
 def read_review(text):
     what_i_saw = (section_of(text, "What I saw") or "").strip()
+    # Close-ups (Dec 8, 2026): each one checked [x] and with what was seen after the last "·"
+    closeups = [l.strip() for l in (section_of(text, "Close-ups") or "").split("\n") if re.match(r"^- \[[ x]\]", l.strip(), re.I)]
+    closeups_pending = [l for l in closeups if l.startswith("- [ ]") or not re.search(r"\.jpg\s*·\s*\S", l)]
     floor = [l.strip() for l in (section_of(text, "Visual floor") or "").split("\n")]
     floor_unresolved = [l for l in floor if l.startswith("- [ ]") and not re.search(r"\bn/a\b|not applicable", l, re.I)]
     m = re.search(r"^## Stage (\d+)\s*·?\s*(.*)$", text, re.M)
@@ -288,20 +321,26 @@ def read_review(text):
     chk = [l.strip() for l in (section_of(text, "Reviewer checks") or "").split("\n") if re.match(r"^- \[[ x!]\]", l.strip(), re.I)]
     return {"checks_undone": [l[6:] for l in chk if l.startswith("- [ ]")],
             "checks_failed": [l[6:] for l in chk if l.startswith("- [!]")],
-            "what_i_saw": what_i_saw, "floor_unresolved": floor_unresolved, "stage": stage, "lock_pending": lock_pending,
+            "what_i_saw": what_i_saw, "closeups_pending": closeups_pending, "floor_unresolved": floor_unresolved, "stage": stage, "lock_pending": lock_pending,
             "skipped": skipped, "axes": axes, "average": round(sum(scores) / len(scores), 1) if scores else None,
             "minimum": min(scores) if scores else None, "verdict": (section_of(text, "Reviewer verdict") or "").strip()}
 
 
-def missing(r, show_low=False, cap=False):
+def missing(r, show_low=False, cap=False, no_reviewer=False):
     """What keeps the version from being shown (empty = it passes), in the same words as Montage. cap: it goes by the round
-    cap (rounds() >= ROUND_CAP) and, like --show-low, doesn't require the score or the failing checks."""
+    cap (rounds() >= ROUND_CAP) and, like --show-low, doesn't require the score or the failing checks.
+    no_reviewer: the person decided this working version doesn't go through the independent reviewer (the creator, Dec 8,
+    2026). It skips the stage, the score and the verdict; NEVER "What I saw", the close-ups or the visual floor."""
     show_low = show_low or cap
     f = []
     if not r["what_i_saw"]:
         f.append("\"## What I saw\" isn't written (what you looked at, what you found and what you fixed)")
+    if r.get("closeups_pending"):
+        f.append(f"{len(r['closeups_pending'])} close-up(s) in \"## Close-ups\" not looked at: open each closeup-NN.jpg at real size, check it [x] and write what you saw after the last \"·\"")
     if r["floor_unresolved"]:
         f.append(f"{len(r['floor_unresolved'])} unresolved \"## Visual floor\" line(s)")
+    if no_reviewer:
+        return f
     if not r["stage"]:
         return f + ["the stage is missing: run review.py with --stage N"]
     f += [f"stage {r['stage']['n']} lock: {c}" for c in r["lock_pending"]]
@@ -429,7 +468,7 @@ def video_status(video):
                 pass
     r = read_review(t)
     # the person already saw it (it got there by the round cap or with --show-low): the low score is written down in Montage
-    return missing(r, cap=(rev.parent / SHOWN).exists()), r
+    return missing(r, cap=(rev.parent / SHOWN).exists(), no_reviewer=(rev.parent / "NO-REVIEWER.md").exists()), r
 
 
 ROUND_CAP = 2

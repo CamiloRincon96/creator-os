@@ -26,6 +26,7 @@ checks. Optional:
       it even faster". With "floor" (e.g. 1.1), all the voice goes at least at that speed.
   "check_words" (true), "names", "language" (auto), "check_model" ("large-v3"): at the end the cut is transcribed and
       compared word by word with what it should say; the differences come out as warnings.
+  "extra_voice": {"T27": [[7.10, 7.24]]}: adds by hand stretches of voice Silero doesn't hear (a weak "p" or "t" that ate a word).
   "adjustments": {"T01-06": {"voice_start": 16.02, "words": [...]}}: corrects by hand where a phrase's voice starts or
       ends, and its words, when the transcriber mixed two versions of a sentence. With "fixed": true, that start (or
       end) wins over Silero, for a word Silero marks late (measure it in the audio first).
@@ -35,7 +36,10 @@ checks. Optional:
       another segment even if it follows the previous one in the take: what was said between the two (a repetition)
       is left out. With "remove": [[a, b], ...], that stretch of the take leaves the cut (the silence of a hesitation
       inside the phrase). With "out_max": t (seconds of the take), the segment never ends after t (a click, or the
-      person turning away).
+      person turning away). Also "action_before" and "action_after" (seconds): keeps the take's action without voice
+      before or after the phrase (the sheet that falls, the stone that comes to rest), when the cut has to follow what
+      happens in the picture. It goes at normal speed, or at "action_speed" (e.g. 1.6) if the whole action is needed
+      but it leaves a long gap without voice.
   Without "vad": "margin_in" (0.05 s), "margin_out" (0.09 s), "max_pause" (splits segments at long silences) and
       "remove_breaths" ({"threshold": 0.18, "keep": 0.04}: removes what has no pitch inside the segment).
 Leaves voice/cut-vN.mp4 (the raw takes cut together, with the original audio leveled) and voice/cut-vN.json
@@ -60,7 +64,7 @@ PAUSE = request.get("pause_between_segments", 0.12)  # minimum air between segme
 MAX_PAUSE = request.get("max_pause")  # longest silence inside a segment; beyond that, separate segments
 by_id = {f["id"]: f for f in data["phrases"]}
 for fid, adj in request.get("adjustments", {}).items():  # hand corrections to a phrase's measurement
-    by_id[fid].update({k: v for k, v in adj.items() if k in ("voice_start", "voice_end", "words", "fixed", "out_max", "breathers", "new_segment", "remove")})
+    by_id[fid].update({k: v for k, v in adj.items() if k in ("voice_start", "voice_end", "words", "fixed", "out_max", "breathers", "new_segment", "remove", "action_before", "action_after", "action_speed")})
     if "words" in adj:
         by_id[fid]["text"] = " ".join(w["t"] for w in adj["words"])
     by_id[fid]["warnings"] = [x for x in by_id[fid]["warnings"] if not x.startswith("start possibly")]
@@ -199,6 +203,10 @@ def vad_pieces(take, a, b, floor_a, ceil_b):
     voice started earlier or went on after the measured segment (so the word is not clipped)."""
     if take not in speech_of:
         speech_of[take] = speech(*audio[take])
+        # "extra_voice": {"T27": [[7.10, 7.24]]} adds by hand stretches that are voice and Silero doesn't hear (a weak "p" or "t")
+        for a_, b_ in request.get("extra_voice", {}).get(take, []):
+            speech_of[take].append((a_, b_))
+        speech_of[take].sort()
     rs = [(i, f) for i, f in speech_of[take] if f > a and i < b]
     if not rs:
         return [(a, b)]
@@ -305,6 +313,22 @@ for tr in segments:
         pieces = new
         ca, cb = pieces[0][0], pieces[-1][1]
         v0, v1 = ca / FPS + PAD_IN, cb / FPS - PAD_OUT
+    # the take's action without voice, kept on purpose (the sheet that falls, the stone that comes to rest): it goes as a
+    # separate piece, at normal speed, so the cut follows the action and not only the voice (the creator, Dec 5, 2026)
+    before_s, after_s = tr[0].get("action_before", 0), tr[-1].get("action_after", 0)
+    action = {}  # action piece -> its speed
+    if before_s:
+        q = max(int(np.ceil((previous + 0.03) * FPS)) if i > 0 else 0, pieces[0][0] - int(round(before_s * FPS)))
+        if q < pieces[0][0]:
+            pieces.insert(0, [q, pieces[0][0]])
+            action[0] = float(tr[0].get("action_speed", 1.0))
+    if after_s:
+        take_end = int(np.floor((following - 0.03) * FPS)) if j + 1 < len(lst) else int(np.floor(audio[take][0].shape[0] / audio[take][1] * FPS))
+        q = min(take_end, pieces[-1][1] + int(round(after_s * FPS)))
+        if q > pieces[-1][1]:
+            pieces.append([pieces[-1][1], q])
+            action[len(pieces) - 1] = float(tr[-1].get("action_speed", 1.0))
+    ca, cb = pieces[0][0], pieces[-1][1]
     env, noise = env_of[take], noise_of[take]
     tail = level(env, cb / FPS - 0.06, cb / FPS) - noise
     head = level(env, ca / FPS, ca / FPS + 0.04) - noise
@@ -329,6 +353,8 @@ for tr in segments:
                 pieces[-1:] = [[last[0], r0], [r1, last[1]]]
                 removed.append((tr[0]["id"], round(t0, 2), round((r1 - r0) / FPS, 2)))
     spd = speeds(tr, pieces)
+    for k, v in action.items():
+        spd[k] = v
     length = sum(int(round((q1 - q0) / v)) for (q0, q1), v in zip(pieces, spd))
     segs.append({"take": take, "phrases": [f["id"] for f in tr], "in": ca, "out": cb, "start": cursor, "length": length, "pieces": pieces, "speeds": spd, "pause_before": pause_before,
                  "margin_before_ms": round((v0 - ca / FPS) * 1000), "margin_after_ms": round((cb / FPS - v1) * 1000),
@@ -427,11 +453,15 @@ if VAD is not None:  # check the result with the same detector: no long gap with
             t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
             nums = {"uno": "1", "one": "1", "dos": "2", "two": "2", "tres": "3", "three": "3", "cuatro": "4", "four": "4",
                     "cinco": "5", "five": "5", "seis": "6", "six": "6", "siete": "7", "seven": "7", "ocho": "8", "eight": "8",
-                    "nueve": "9", "nine": "9", "diez": "10", "ten": "10", "quince": "15", "fifteen": "15", "veinte": "20",
-                    "twenty": "20", "treinta": "30", "thirty": "30", "cien": "100", "hundred": "100", "mil": "1000", "thousand": "1000"}
+                    "nueve": "9", "nine": "9", "diez": "10", "ten": "10", "once": "11", "eleven": "11", "doce": "12", "twelve": "12",
+                    "trece": "13", "thirteen": "13", "catorce": "14", "fourteen": "14", "quince": "15", "fifteen": "15", "veinte": "20",
+                    "twenty": "20", "treinta": "30", "thirty": "30", "cuarenta": "40", "forty": "40", "cincuenta": "50", "fifty": "50",
+                    "sesenta": "60", "sixty": "60", "cien": "100", "hundred": "100", "mil": "1000", "thousand": "1000"}
             return [nums.get(w, w) for w in re.findall(r"[a-zñ0-9]+", t)]  # "fifteen" and "15" count the same
         model = WhisperModel(request.get("check_model", "large-v3"), device="cpu", compute_type="int8", download_root=MODELS)  # the repo's copy, not another 2.9 GB one
         names = request.get("names", "")
+        if isinstance(names, list):  # in cut.json it can come as a list (["Example"]) or as text
+            names = ", ".join(names)
         heard, _ = model.transcribe(yo.astype(np.float32), language=request.get("language"), initial_prompt=names or None, condition_on_previous_text=False)
         ea, hb = norm(" ".join(f["text"] for f in piece_phrases)), norm(" ".join(z.text for z in heard))
         sm = difflib.SequenceMatcher(a=ea, b=hb, autojunk=False)

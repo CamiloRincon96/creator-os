@@ -297,7 +297,9 @@ const COMMANDS = {
       Quality lock: an AI's video needs its review (production/tools/review.py --stage N) with "What I saw" written,
       the "Visual floor" resolved, its stage's lock and the independent reviewer's score (the reel-reviewer agent),
       every axis at 8 or more. --dry-run only says whether it passes. Only with what the person said:
-      --show-low "…" publishes it even with an axis under 8; --skip-review "…" skips it all. It stays in the note.
+      --show-low "…" publishes it even with an axis under 8; --no-reviewer "…" (working versions) skips only the
+      independent reviewer and the stage, never "What I saw" or the "Close-ups"; --skip-review "…" skips it all and is
+      only for when the person asks to see something with no review at all. It stays in the note.
       --round-cap: on the 2nd round in a row with "Fix" in the stage (since the last thing the person saw), it
       publishes it anyway with what's pending written in the note (the creator's rule, Nov 30, 2026). The rest is still required.
   ratings <project>                       each version's reviewer score next to the person's stars
@@ -432,6 +434,7 @@ Timeline (video editor): montage/projects/<id>/timeline.json. Times in seconds, 
     let stage = null;
     let rating = null;
     const shownReports = [];
+    if (byAI && op['no-reviewer'] && !op['skip-review']) note = `${note}${note ? ' · ' : ''}(working version without the independent reviewer, the person decided: ${op['no-reviewer']})`;
     if (byAI && op['skip-review']) note = `${note}${note ? ' · ' : ''}(published without review, the person decided: ${op['skip-review']})`;
     if (byAI && !op['skip-review']) {
       for (const r of paths.filter((x) => /\.(mp4|mov|m4v|webm)$/i.test(x))) {
@@ -447,8 +450,13 @@ Timeline (video editor): montage/projects/<id>/timeline.json. Times in seconds, 
             fail(`--round-cap is for round ${ROUND_CAP} with "Fix" in the stage; ${n} so far since the last thing the person saw. Fix everything the reviewer flagged in a single render and review again.`);
           cap = true;
         }
-        const f = missing(rev, { showLow: Boolean(op['show-low']), cap });
+        const f = missing(rev, { showLow: Boolean(op['show-low']), cap, noReviewer: Boolean(op['no-reviewer']) });
         if (f.length) fail(`It doesn't pass the quality lock (${path.basename(r)}):\n${f.map((x) => `  - ${x}`).join('\n')}\n  Report: ${report}`);
+        if (op['no-reviewer']) {
+          console.log('It passes the AI\'s review (What I saw, close-ups and visual floor); no independent reviewer, the person decided.');
+          shownReports.push(report);
+          continue;
+        }
         stage = rev.stage.n;
         rating = { reviewer: { axes: rev.axes, average: rev.average, minimum: rev.minimum, verdict: rev.verdict.slice(0, 600), skipped: rev.skipped } };
         if (cap) note = `${note}${note ? ' · ' : ''}(${ROUND_CAP}-round reviewer cap; still pending: ${capPending(rev) || 'what its verdict says'})`;

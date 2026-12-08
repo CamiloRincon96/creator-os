@@ -125,3 +125,15 @@ test('lock: 2-round cap with "Fix", counted since the last thing the person saw'
   // the cap doesn't skip the rest: without "What I saw" it still doesn't pass
   assert.match(missing({ ...low, whatISaw: '' }, { cap: true }).join(' '), /What I saw/);
 });
+
+test('lock: the close-ups are always looked at, also without the reviewer (Dec 8, 2026)', async () => {
+  const { missing, readReview } = await import('../shared/review.js');
+  const withLines = (lines) => `# Review\n\n## Close-ups\n\n${lines}\n\n## What I saw\n\nI looked at everything.\n`;
+  // not ticked, or ticked without saying what was seen: it doesn't pass, not even with noReviewer
+  assert.match(missing(readReview(withLines('- [ ] 0.67 s · arrives, touches or stops · closeup-01.jpg · ')), { noReviewer: true }).join(' '), /1 close-up/);
+  assert.match(missing(readReview(withLines('- [x] 0.67 s · arrives, touches or stops · closeup-01.jpg · ')), { noReviewer: true }).join(' '), /1 close-up/);
+  // looked at and written: with noReviewer it passes without a stage or a score
+  assert.deepEqual(missing(readReview(withLines('- [x] 0.67 s · arrives, touches or stops · closeup-01.jpg · the stamp resting, its underside not showing')), { noReviewer: true }), []);
+  // without noReviewer it still asks for the stage
+  assert.match(missing(readReview(withLines('- [x] 0.67 s · arrives · closeup-01.jpg · fine'))).join(' '), /--stage N/);
+});

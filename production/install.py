@@ -169,7 +169,7 @@ pyvenv = system.venv_python(create=True)  # bin/python on macOS and Linux, Scrip
 def libraries_ok():
     if not pyvenv.exists():
         return False
-    r = subprocess.run([str(pyvenv), "-c", "import faster_whisper, soundfile, numpy, scipy"], capture_output=True)
+    r = subprocess.run([str(pyvenv), "-c", "import faster_whisper, soundfile, numpy, scipy, pyloudnorm"], capture_output=True)
     return r.returncode == 0
 
 

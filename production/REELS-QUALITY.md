@@ -2,13 +2,14 @@
 
 The creator, Nov 17, 2026, closing the picture of the first approved piece (v27): "that's the closest to perfection of the style I'm after… if tomorrow I give you a 3-minute video, or 2 videos because I made a mistake… you'll know what to do… and in the public repository, if someone brings you something, you deliver something of this quality… don't focus on it having to be exactly the details, but on how to capture all of that".
 
-This document captures that quality, for any video and any identity. It has five parts:
+This document captures that quality, for any video and any identity. It has six parts:
 
 1. **The floor:** what never goes down.
 2. **The knobs:** what changes from piece to piece.
 3. **The method:** from the raw videos to the reel.
 4. **The recipes:** what to show for what is said.
 5. **The first-version traps:** what the creator corrected from v17 to v27, so it comes out right the first time.
+6. **Animating an approved image:** how to bring it to life without changing it, coherently and reviewed up close.
 
 `/creator-reel` reads it in stages 5 and 7. `review.py` leaves its list in every review ("## Visual floor"), and Montage won't publish an AI's video while that list is unresolved: each line ticked `[x]` after looking, or marked "n/a" with why.
 
@@ -140,7 +141,93 @@ Each one cost a round of changes. The first version already avoids them:
 | Few zooms | "play more with the zooms" | Punches on the key words, moving in to what matters |
 | A word said wrong in the voice | "by hands" (instead of "by hand") | Fix the voice without moving it |
 
+## 6 · Animating an approved image (any brand, any style)
+
+It comes from a street scene in a personal-account reel (Dec 8, 2026). The creator went through warping, fake layers, AI video ("disgusting"), over-the-top effects and incoherence, until: "Excellent… it's what I want… coherent, the review you gave it, what you had to do, it was perfect".
+
+**Who it's for:** it's the recommended method for animating images in any brand. On the creator's personal account it's almost a rule for every module (in that brand's `BRAND.md`): it isn't skipped silently, and if a scene goes another way, say so first and why. Any other brand can adopt it the same way from its `BRAND.md`.
+
+**The three rules**
+1. **The same, not similar.** The approved image is never generated again or warped: in every frame, whatever the scene isn't about is its very same pixels.
+2. **Coherent with what's said.** Before animating, one sentence: what happens in this scene and why? ("On the street nobody pays": people walk past and leave, and he's left alone with the card and lowers his head.) A single movement that tells that, not animation for its own sake.
+3. **Subtle.** A breathing halo, faint dust, a slow camera push. No rays, showers of sparks, shakes or strong flashes.
+
+**The efficient order** (Dec 8, 2026). At first half the time was lost guessing edges. Later, redoing three scenes took seven full renders: each mistake was found late, in a full video, and everything was reviewed again.
+1. **The table first:** per scene, what's said and what happens, with a single movement. It's shown before generating anything.
+2. **A single batch to Codex per scene**, in parallel and together with the approved image: the image "without it" and **the mold** (the same image with each object that moves or appears painted a flat color: #FF0000, #00FF00, #0000FF…).
+3. **`states.py mold`** cuts out each object exactly, and what's behind it, even when they touch or one covers another. It leaves `sheet.png` to look at once.
+4. **The motion card** (`production/templates/motion-card.md`, copied to `<piece>/work/motion-card-<scene>.md`), before writing a single line of animation. For each thing that moves it says:
+   - where it rests;
+   - which face hides when it touches;
+   - its path;
+   - what covers what;
+   - whether its light travels with it;
+   - the moments that will be looked at up close.
+
+   Everything is measured with `states.py grid <image> --point x,y --zone …`, the image with numbered lines. What's decided here isn't discovered later in a render.
+5. **`states.py check … --out <piece>/work/check-<scene>.png`** before animating: it puts all the pieces together over what's behind them and compares them with the approved image (`--layer piece.png`, `--layer glow.png:screen`). It marks where they don't match:
+   - a hole or a bite in a cutout;
+   - a dark edge;
+   - a stray glow.
+
+   What's marked is fixed in the mask, not in the video. It only looks at the edge of each piece: the overall light of an AI plate is never identical, and that isn't an error. Tested on the card: it found a hole and a bite made on purpose and marked nothing on the good one.
+6. **The recipes** (`brands/<brand>/reel/src/styles/animate.tsx`; if the brand doesn't have them, copy them from `brands/example/reel/src/styles/animate.tsx`) already solve the physics:
+   - `rest`: the object that comes to rest, without its underside and with a contact shadow. The cut piece comes from `states.py rest`.
+   - `path`: it follows a surface through the measured points.
+   - `opening`: it comes out of the fog, with a fixed edge.
+   - `lightUp`: figures that light up from near to far.
+   - `arrive`: something that reacts when the other thing passes.
+
+   The three scenes of that reel, moved to recipes, give the same video frame by frame.
+7. **Stray frames before the full video:** `node production/tools/frames.mjs brands/<brand>/reel <Composition> --at 0.6,1.0,1.5 --out <folder> [--zone x0,y0,x1,y1]`. It renders only the moments on the card, at full size, in about 2 s each. A fix is tested this way. The full video is rendered once the frames are right.
+8. **Render and review** as always: `review.py`, every image and "What I saw". From the second version on, it compares **only** with the previous version of the same video (or with `--from <video>`; `--no-from` turns it off):
+   - it compares frame by frame;
+   - every close-up whose picture stayed identical (measured) inherits what was seen and arrives ticked;
+   - "## Frame by frame" says which seconds to look at.
+
+   If one scene out of three changed, only that scene's close-ups are looked at. The walkthrough and the cuts are still looked at in full.
+
+When the image is made with the animation in mind, ask for it with the objects apart and with space between them: that way the cutout comes out clean the first time.
+
+**How it's done** (`production/tools/states.py`)
+- **Making something move or appear, with a mold** (the first thing to try): `states.py mold <approved> --mold <mold> --piece name=#color … --behind <without-it>`. It leaves the cut-out object and its cover (what's behind, with edge and shadow). If the object gives off light (a stamp, a glowing card) and moves, it goes over `behind.png` with its `glow-<name>.png` in screen mode: otherwise the glow stays still where it was. Lighting something up (a pair of eyes, a figure turning blue) is a layer that appears, never the whole object painted: eyes light up with a streak of light, not with the whole visor in color.
+- **Making something leave** (people, objects): ask for **a single** image without it, with `image.py --from` the approved one ("remove ONLY… and their shadows; DON'T change anything else"). Then `states.py remove` leaves the exact cutout of each one, by silhouette and with the light matched, to blend it over the approved image. If one covers another that leaves later, that one gets its own image without it (the full one behind).
+- **Making something move** (lowering the head, a hand): `states.py rotate` cuts that part out of the same image and rotates it from its natural point (the base of the neck). Behind it, the background is filled with the same grain. The movement is continuous, not in jumps, and nothing is invented.
+- **Making something appear or change** (a new gesture, a hand closing): states of the same image with `image.py --from`, one change per state, and only the area that changed is blended.
+- **Never** chain new poses, each one asked for from the previous one: the errors add up (heads on backwards, the body turning toward the camera, a trash can that disappears). If the AI moves more than what was asked, the whole image isn't used: take only the part that changed, or do it with `rotate`.
+
+**How it's reviewed (before assembling and after the render)**
+- Before assembling: `masks-color.png` (what each cutout takes), each `step-N` up close and `test.png` at each angle. Look for shadows left behind, trails, bands, chins or shoulders cut off, and that what's protected stays the same.
+- **Each state is compared with the approved image, not only with what was asked for.** Checking that they walk to the left isn't enough: everything else has to still be there.
+- **What moves follows a measured path, not one by eye.** The path is measured on the image before animating, with `states.py grid`: the edges of the surface (the belt, the table, the floor), and its center and its width on each side. By eye, the agents' card ended up on the back edge of the belt (Dec 8, 2026).
+- **After the render, the close-ups.** `review.py` leaves `closeup-NN.jpg` at full size, the way the person would see it paused: every time something arrives, touches or stops, the one with the most movement and the end of each shot. Each one is looked at with these questions and ticked [x] with what was seen. Montage won't publish without that, not even a working version without the reviewer.
+  - Does it rest where it should? It doesn't float or sink?
+  - Is a face showing that wouldn't be seen from there? A stamp resting on something doesn't show its underside: it's revealed according to its height.
+  - Does something peek out at the sides of what covers it? The ink appears when the stamp lifts, not while it's on top.
+  - Does it follow the surface without leaving it?
+  - Is there an edge, a stain, a bite in a cutout, a spike in a corner, or a glow traveling with something it shouldn't?
+  - What appears when something opens (a fog, a fade): does it come out whole, with no floating heads or straight cuts? An opening's edge is measured in fixed pixels, not in proportion to its size.
+- **A fix is checked on the exact frame** (`frames.mjs --at <second>`, or `npx remotion still … --frame=N`), at full size, before assembling everything again.
+- In "## What I saw", write what the scene tells, what was checked at each moment and what was fixed.
+
+**What didn't work** (not proposed again for this)
+
+| Attempt | What the creator said |
+|---|---|
+| Depth parallax (warps the whole image) | "they came out warped… several sheets" |
+| New PNG elements pasted on top | "they look very different from the ones already there" |
+| 2D layers that slide (an arm behind the logo, the coin going into the jar) | "not an arm you can see from behind" |
+| AI video from the image | "Disgusting" |
+| Strong effects (rays, sparks, flashes) | "I don't want anything over the top" |
+| New poses in a chain (people "walking" in place) | "incoherent… the head on backwards" |
+
 ## History
 
 - **Nov 17, 2026:** created when the picture of the first approved piece was closed (v27). The floor came from the standard in `REELS-WORKFLOW.md`, which now points here.
 - **Nov 17, 2026:** point 11, the sound, when that piece's sound was closed (v33, "exactly that").
+- **Dec 8, 2026:** point 6, animating an approved image, when the street scene of a personal-account reel was closed (v3 and v4: "it's what I want"), with `states.py`.
+- **Dec 8, 2026:** §6, "How it's reviewed": the measured path, the full-size close-ups with their questions, and the exact frame to check a fix (the creator saw the stamp and the card paused).
+- **Dec 8, 2026:** §6, what moves and gives off light carries its glow (`behind.png` + `glow-<name>.png`), tested with the stamp, the agents' belt and the panel that turns blue.
+- **Dec 8, 2026:** §6, the efficient order: the table first, one batch per scene (the image "without it" and the color mold) and `states.py mold`.
+- **Dec 8, 2026:** §6, the efficient order with five things, all free. The creator, after redoing three scenes: "you took a long time… is there a way to reach that perfection more efficiently?". The five: the motion card, `states.py check` / `grid` / `rest`, the `animate.tsx` recipes, `frames.mjs` (stray frames) and `review.py --from` (review only what changed). Each one was tested with the stamp, belt and panel scenes.
+- **Dec 8, 2026:** the efficient order is mandatory: the stage 7 lock requires the motion cards and the checks when the piece animates an approved image, and `review.py` compares only with the previous version (the creator: "make this repo always use those ways of optimizing").

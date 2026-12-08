@@ -27,7 +27,7 @@ def latest_cut(P, n=None):
 
 def listen(x, sr, cut_map, transcribe_it=True):
     env = envelope(x, sr)
-    fr = cut_map["phrases"]
+    fr = [f for f in cut_map["phrases"] if f["end"] - f["start"] >= 0.1]  # an empty phrase (0 to 0) would give nan
     lu = [loudness(x[int(f["start"] * sr):int(f["end"] * sr)], sr) for f in fr]
     gaps = [level(env, a["end"] + 0.05, b["start"] - 0.05) for a, b in zip(fr, fr[1:]) if b["start"] - a["end"] > 0.2]
     voice = [level(env, f["start"], f["end"]) for f in fr]

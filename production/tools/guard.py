@@ -13,6 +13,9 @@
 
 Ways out that the person leaves, in their own words (never the AI on its own):
     python3 production/tools/guard.py skip <video> "what they said"   # that video isn't reviewed (written down next to it)
+    python3 production/tools/guard.py no-reviewer <video> "what they said"   # working version: without the reel-reviewer
+        agent or the stage, but STILL with "What I saw", the "Close-ups" and the visual floor (Dec 8, 2026). It's the one to
+        use when the person said "no reviewer on working versions"; skip is only for when they asked to see something unreviewed.
     python3 production/tools/guard.py no-lesson "why"                 # what they said wasn't a rejection
 
 Each check reads the JSON Claude Code sends and answers in JSON. It never breaks the session: if something fails, it says nothing.
@@ -304,6 +307,18 @@ def skip(video, said):
     print(f"Recorded: {rel(v)} stays without a review because the person said \"{said.strip()}\".")
 
 
+def no_reviewer(video, said):
+    v = Path(video).resolve()
+    d = locks.report_of(v).parent
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "NO-REVIEWER.md").write_text(f"# Working version without the independent reviewer, the person's decision\n\n"
+                                      f"{dt.date.today().isoformat()}: \"{said.strip()}\"\n\nStill needed: \"What I saw\", "
+                                      "every close-up checked with what was seen, and the visual floor.\n", encoding="utf-8")
+    missing_, _ = locks.video_status(v)
+    print(f"Recorded: {rel(v)} goes without the independent reviewer because the person said \"{said.strip()}\".")
+    print("Still missing: " + "; ".join(missing_) if missing_ else "Its review is complete.")
+
+
 def no_lesson(why):
     CACHE.mkdir(parents=True, exist_ok=True)
     f = CACHE / "no-lesson.json"
@@ -320,6 +335,8 @@ if __name__ == "__main__":
     command = sys.argv[1]
     if command == "skip" and len(sys.argv) > 3:
         skip(sys.argv[2], sys.argv[3])
+    elif command == "no-reviewer" and len(sys.argv) > 3:
+        no_reviewer(sys.argv[2], sys.argv[3])
     elif command == "no-lesson" and len(sys.argv) > 2:
         no_lesson(sys.argv[2])
     elif command in ("start", "message", "after", "end"):
