@@ -94,3 +94,42 @@ export const arrive = (x: number, beside: number, { before = 60, after = 140, ke
   const v = interpolate(x, [beside - before, beside], [0, 1], clamp);
   return { v: v * (1 - (1 - keep) * interpolate(x, [beside, beside + after], [0, 1], clamp)), flash: v * (1 - interpolate(x, [beside, beside + after - 20], [0, 1], clamp)) };
 };
+
+// Attention (the creator, Dec 8, 2026: "attention has to hold through the whole video"): the push is visible (10 %, not
+// 4.5 %) and each key word gives a soft camera beat (+3 % over 7 frames, and it stays), like in the hook.
+// beats in seconds from the start of the shot.
+export const pushWithBeats = (L: number, dur: number, beats: number[] = [], base = 0.1) => {
+  const c = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+  return 1 + base * interpolate(L, [0, dur], [0, 1], { ...c, easing: Easing.inOut(Easing.sin) }) +
+    beats.reduce((a, at) => a + 0.03 * interpolate(L, [at * 30, at * 30 + 7], [0, 1], { ...c, easing: Easing.inOut(Easing.cubic) }), 0);
+};
+
+// A camera per scene (the creator, Dec 8, 2026: "the zooms are very repetitive"): each scene gets ITS own move, drawn from
+// what it tells (a pan, pulling back to reveal, following an object, framing cuts, still with a shake), and two scenes in
+// a row never repeat. A shot is where the camera looks (px of the 1080 × 1920 frame) and how close it is.
+export type Shot = { x: number; y: number; z: number };
+const CENTER: [number, number] = [540, 1010];
+// The style for the layer that moves. x is limited so the side edges never show.
+export const framing = ({ x, y, z }: Shot, c: [number, number] = CENTER): CSSProperties => {
+  const lx = Math.min(Math.max(x, c[0] / z), 1080 - (1080 - c[0]) / z);
+  return { transformOrigin: "0 0", transform: `translate(${c[0] - z * lx}px, ${c[1] - z * y}px) scale(${z})` };
+};
+// From shot to shot, smoothly (t in seconds of the shot).
+export const glide = (t: number, shots: [number, Shot][], easing = Easing.inOut(Easing.cubic)): Shot => {
+  const c = { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing } as const;
+  const ts = shots.map(([at]) => at);
+  return {
+    x: interpolate(t, ts, shots.map(([, m]) => m.x), c),
+    y: interpolate(t, ts, shots.map(([, m]) => m.y), c),
+    z: interpolate(t, ts, shots.map(([, m]) => m.z), c),
+  };
+};
+// Hard framing cuts: the current shot is the last one that has already started.
+export const cuts = (t: number, shots: [number, Shot][]): Shot => [...shots].reverse().find(([at]) => t >= at)?.[1] ?? shots[0][1];
+// A shake that dies out (the hit of something landing): px downward and extra zoom.
+export const shake = (t: number, at: number, strength = 12) => {
+  if (t < at) return { dy: 0, dz: 0 };
+  const d = t - at;
+  const fade = Math.exp(-d * 9);
+  return { dy: strength * Math.sin(d * 2 * Math.PI * 8) * fade, dz: 0.03 * fade };
+};

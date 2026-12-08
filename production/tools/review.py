@@ -259,11 +259,12 @@ def signatures(path):
     return smalls, light
 
 SIGNATURES = []
+LIGHT = []
 
 def find_closeups():
-    global SIGNATURES
+    global SIGNATURES, LIGHT
     smalls, light = signatures(video)
-    SIGNATURES = smalls
+    SIGNATURES, LIGHT = smalls, light
     if len(smalls) < 3:
         return []
     d = np.array([0.0] + [float(np.abs(smalls[i] - smalls[i - 1]).mean()) for i in range(1, len(smalls))])
@@ -306,9 +307,40 @@ def find_closeups():
             continue
         seen.add(f)
         out.append((f / FPS, what))
-    return out[:40]
+    # all of them: with a cap of 40, in a long video the close-ups at the end went unseen (Dec 8, 2026, in a personal-account
+    # reel: stretch 3, from 36 to 57 s, did not have a single close-up). With --from, the identical ones inherit and cost nothing.
+    return out
 
 closeups = find_closeups()
+
+# ── Attention: stretches where the picture barely changes ─────────────────────────────────────
+# The creator, Dec 8, 2026 (v26 of a personal-account reel): "attention has to hold through the whole video". In the
+# version that bored, the chat and the illustrated scenes spent 2 s or more with the picture almost still (mean change per frame < 0.7
+# every half second; with the person on camera it runs 2 to 10). The approved version (v28) has no such stretch. It is a
+# flag to look at, not a verdict: a slow, approved move also changes little; the question is whether something happens
+# every 0.5 to 1 s.
+def still_stretches(minimum=2.0, threshold=0.7):
+    if len(SIGNATURES) < 3:
+        return []
+    d = np.array([0.0] + [float(np.abs(SIGNATURES[i] - SIGNATURES[i - 1]).mean()) for i in range(1, len(SIGNATURES))])
+    step = max(1, round(0.5 * FPS))
+    med = float(np.median(LIGHT)) if LIGHT else 0
+    still, start = [], None
+    for i in range(0, len(d) - step + 1, step):
+        dark = LIGHT and float(np.mean(LIGHT[i:i + step])) < 0.5 * med  # a fade to black does not count
+        if d[i:i + step].mean() < threshold and not dark:
+            start = i if start is None else start
+        else:
+            if start is not None and (i - start) / FPS >= minimum:
+                still.append((start / FPS, i / FPS))
+            start = None
+    if start is not None and (len(d) - start) / FPS >= minimum:
+        still.append((start / FPS, len(d) / FPS))
+    return still
+
+for a, b in still_stretches():
+    warn(a, f"the picture barely changes from {a:.1f} to {b:.1f} s: does something happen every 0.5 to 1 s? does this scene's "
+            "camera move differently from the previous one's? (REELS-QUALITY §7, retention)")
 
 # ── Only what changed (--from) ────────────────────────────────────────────────────────────────
 SAME = 12  # the most a 3×3 patch (on a 270 px frame) can change and still be the same picture. Measured on Dec 8, 2026:

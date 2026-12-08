@@ -344,6 +344,11 @@ If the brand doesn't have an identity for this type of video yet, find it with t
   - what leaves is erased with `states.py remove`, from a single image without it; what moves or appears comes from `states.py mold`; what turns, from `states.py rotate`;
   - **before animating, the motion card** (`production/templates/motion-card.md` copied to `<piece>/work/motion-card-<scene>.md`) with measurements from `states.py grid`, and `states.py check … --out <piece>/work/check-<scene>.png` (the pieces put together against the approved image: holes, bites, edges, stray glows). The stage 7 lock requires them;
   - animate with the recipes in `brands/<brand>/reel/src/styles/animate.tsx` (`rest`, `path`, `opening`, `lightUp`, `arrive`; if the brand doesn't have them, copy them from `brands/example/reel/src/styles/animate.tsx`);
+  - **retention, from the first version** (`REELS-QUALITY.md` §7):
+    - each scene gets its own camera, drawn from what it tells, and two in a row never repeat (recipes `framing`, `glide`, `cuts`, `shake`, `pushWithBeats`);
+    - the card says which one and which one the previous scene had;
+    - acronyms are explained on screen on their word;
+    - every "the picture barely changes" flag from `review.py` is looked at before showing;
   - a fix is tested with stray frames (`node production/tools/frames.mjs <reel> <Composition> --at …`), and the full video is rendered at the end;
   - effects are subtle, and new poses are never chained;
   - each state is reviewed up close against the approved image.

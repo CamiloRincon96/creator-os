@@ -30,7 +30,8 @@ Each brand or each person picks their identity: colors, type, the shape of the p
    - A phrase already written big on screen gets no caption.
 4. **Understood by someone who has never seen it.** An action is shown the way anyone would do it: the playhead moves, it pauses, a pen circles the frame and the note appears. A loose box is only understood by someone who has already used the tool.
 5. **Constant stimulus.** Something happens in the picture every 0.5 to 1 s, on the word that names it: a finger swiping, a heart, something falling, being cut or flipping over.
-   - The camera is never still: it pushes in slowly in every scene and punches in with a zoom on every key word.
+   - The camera is never still, but **each scene moves differently** and two in a row never repeat: the same push with beats everywhere is boring too (§7).
+   - With the person on camera, soft push-in beats on the key words.
    - On a capture (an editor, a page), the camera moves in to the part that matters and travels along it.
    - Pieces come from somewhere (from behind the person, from their gesture) and the previous one leaves.
 6. **Each thing the size of what it shows,** filling the screen, never half an empty frame.
@@ -221,6 +222,45 @@ When the image is made with the animation in mind, ask for it with the objects a
 | Strong effects (rays, sparks, flashes) | "I don't want anything over the top" |
 | New poses in a chain (people "walking" in place) | "incoherent… the head on backwards" |
 
+## 7 · Retention from start to finish (any brand, from the first version)
+
+It comes from a personal-account reel (Dec 8, 2026). The creator, on v26: "attention has to hold through the whole video, like in the hook". On v27, after everything got the same push with beats: "the zooms are very repetitive… it gets monotonous". On v28, each scene with its own move: "Perfect… let's follow this pattern".
+
+**1 · Each scene with its own camera, drawn from what it tells.** Before animating, each scene's card says which camera it gets and why (`production/templates/motion-card.md`). Two scenes in a row never repeat a move. The guide:
+
+| What the scene tells | Camera | Recipe (`src/styles/animate.tsx`) |
+|---|---|---|
+| A screen (a chat, an app) | Slow zoom toward the screen (from 1 to ~1.4) with a soft beat on each message | `pushWithBeats(L, dur, beats, 0.38)`, origin at the screen's measured center |
+| People or things passing by | Slow sideways pan, with them | `framing({ x: from→to, y, z: 1.12 })` |
+| Something that hits, stamps or falls | Still, with a dry shake when it lands | `shake(t, at)` |
+| Something that travels (a card along a band) | The camera follows it, at the same pace | `framing` with x tied to the same progress |
+| "Many", "100", a crowd | The other way round: it starts close on one and pulls back to reveal, right on the word | `glide(t, [[t0, close], [t1, wide]])` |
+| A list (salary, habits, excuses) | No zoom: a hard framing cut per word, closing wide on everything | `cuts(t, [[at, shot]…])` |
+| A cause and its effect (the CFO's face → the scale) | A slow move down from one to the other, landing when what is said happens | `glide` with the same `z` |
+
+- `framing` limits only the pan so the image edge never shows.
+- Cards that don't move with the camera go where no framing leaves them over a face.
+- The same `z` on a move down keeps the drawing's head from growing toward the card.
+
+**2 · Something happens every 0.5 to 1 s, on the word that names it** (floor, point 5). The camera is only one part; the rest comes from the scene's animation (what appears, lights up or leaves), the cards on their word and the scene changes.
+
+**3 · The person in their own time.**
+- The animation starts on the word that names it, not before. Until then, the person stays on camera a little longer.
+- If in the first take the person moves their whole body (feet, torso), the framing stays wide until they settle.
+
+**4 · What not everyone knows is explained on screen.** An acronym or a term (CFO) gets a short card on its word: "CFO = chief financial officer · the one who looks after the money". It sits beside the drawing, without covering it.
+
+**5 · Screens, for real.** A screen inside a photo gets:
+- its corners measured (not by eye);
+- the content looking like the real app;
+- the glow coming off the glass and a reflection.
+
+A pasted-on square shows.
+
+**6 · Measured and shown.**
+- `review.py` flags on its own every stretch of 2 s or more where the picture barely changes ("the picture barely changes from … to …"). Each flag gets looked at: does something happen? does this scene move differently from the previous one?
+- The person is shown the change in a short before-and-after video (side by side, with the voice), not in sheets of frames.
+
 ## History
 
 - **Nov 17, 2026:** created when the picture of the first approved piece was closed (v27). The floor came from the standard in `REELS-WORKFLOW.md`, which now points here.
@@ -231,3 +271,4 @@ When the image is made with the animation in mind, ask for it with the objects a
 - **Dec 8, 2026:** §6, the efficient order: the table first, one batch per scene (the image "without it" and the color mold) and `states.py mold`.
 - **Dec 8, 2026:** §6, the efficient order with five things, all free. The creator, after redoing three scenes: "you took a long time… is there a way to reach that perfection more efficiently?". The five: the motion card, `states.py check` / `grid` / `rest`, the `animate.tsx` recipes, `frames.mjs` (stray frames) and `review.py --from` (review only what changed). Each one was tested with the stamp, belt and panel scenes.
 - **Dec 8, 2026:** the efficient order is mandatory: the stage 7 lock requires the motion cards and the checks when the piece animates an approved image, and `review.py` compares only with the previous version (the creator: "make this repo always use those ways of optimizing").
+- **Dec 8, 2026:** §7, retention from start to finish (a personal-account reel, v26 to v28): a camera of its own per scene, never the same two in a row, with the recipes `framing`, `glide`, `cuts`, `shake` and `pushWithBeats`; acronyms explained on screen; and the still-stretch flag in `review.py`. Point 5 of the floor: "the camera is never still" no longer means the same zoom everywhere.
